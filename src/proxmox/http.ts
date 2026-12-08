@@ -39,7 +39,9 @@ export class TransportError extends Error {
   constructor(
     readonly kind: ErrorKind,
     message: string,
-    readonly presentedFingerprint?: string
+    readonly presentedFingerprint?: string,
+    /** What the person can do about it, when the cause is known. */
+    readonly hint?: string
   ) {
     super(message)
     this.name = 'TransportError'
@@ -61,12 +63,43 @@ const TLS_ERROR_CODES = new Set([
   'ERR_SSL_WRONG_VERSION_NUMBER'
 ])
 
-function mapSocketError(error: NodeJS.ErrnoException, url: URL): TransportError {
+/**
+ * The socket errors people meet most, as plain sentences with what to check. The code stays at
+ * the end of the message, for searching and for the log.
+ */
+function networkError(code: string, url: URL, connectTo?: ConnectTo): { message: string; hint?: string } | undefined {
+  const name = url.hostname.replace(/^\[|\]$/g, '')
+  const port = url.port || '443'
+  if (connectTo) {
+    // Through an SSH tunnel the socket goes to its local end: that is what refused or dropped it.
+    if (code === 'ECONNREFUSED') return { message: `The SSH tunnel to ${url.host} is not listening (ECONNREFUSED)`, hint: 'The tunnel may have just stopped; refresh again, and check the SSH connection in Settings if it stays.' }
+    if (code === 'ECONNRESET') return { message: `The SSH tunnel to ${url.host} dropped the connection (ECONNRESET)`, hint: 'The server end of the tunnel could not reach the target; check the SSH connection in Settings.' }
+    return undefined
+  }
+  switch (code) {
+    case 'ENETUNREACH':
+      return { message: `No route to the network of ${url.host} (ENETUNREACH)`, hint: 'This machine has no route to that network: is the VPN or Wi-Fi it needs connected?' }
+    case 'EHOSTUNREACH':
+      return { message: `${url.host} does not answer on its network (EHOSTUNREACH)`, hint: 'The network is there but the host is not: is it powered on, and is a VPN or firewall in the way?' }
+    case 'ECONNREFUSED':
+      return { message: `Nothing listens on ${name} port ${port} (ECONNREFUSED)`, hint: undefined }
+    case 'ENOTFOUND':
+      return { message: `The name ${name} does not resolve (ENOTFOUND)`, hint: 'Check the spelling of the host name, and that this machine’s DNS (or the VPN that provides it) knows the name.' }
+    case 'ECONNRESET':
+      return { message: `${url.host} dropped the connection (ECONNRESET)`, hint: 'Something between here and the server cut it: a proxy or firewall, or a port that does not speak HTTPS.' }
+    default:
+      return undefined
+  }
+}
+
+export function mapSocketError(error: NodeJS.ErrnoException, url: URL, connectTo?: ConnectTo): TransportError {
   const code = error.code ?? ''
   if (TLS_ERROR_CODES.has(code)) {
     return new TransportError('tls', `TLS verification failed for ${url.host}: ${code}`)
   }
   if (code === 'ETIMEDOUT') return new TransportError('timeout', `Timed out connecting to ${url.host}`)
+  const known = networkError(code, url, connectTo)
+  if (known) return new TransportError('unreachable', known.message, undefined, known.hint)
   return new TransportError('unreachable', `Cannot reach ${url.host}: ${code || error.message}`)
 }
 
@@ -95,7 +128,7 @@ function connect(url: URL, pin: string | null, signal: AbortSignal, connectTo?: 
     signal.addEventListener('abort', onAbort, { once: true })
     socket.once('error', (error) => {
       signal.removeEventListener('abort', onAbort)
-      fail(mapSocketError(error, url))
+      fail(mapSocketError(error, url, connectTo))
     })
     socket.once('secureConnect', () => {
       signal.removeEventListener('abort', onAbort)
@@ -190,7 +223,7 @@ export const nodeTransport: Transport = async (request) => {
               body: Buffer.concat(chunks).toString('utf8')
             })
           )
-          res.on('error', (error) => reject(mapSocketError(error, url)))
+          res.on('error', (error) => reject(mapSocketError(error, url, request.connectTo)))
         }
       )
       const onAbort = () => {
@@ -198,7 +231,7 @@ export const nodeTransport: Transport = async (request) => {
         reject(new TransportError('timeout', `Timed out waiting for ${url.host}`))
       }
       controller.signal.addEventListener('abort', onAbort, { once: true })
-      req.on('error', (error) => reject(mapSocketError(error, url)))
+      req.on('error', (error) => reject(mapSocketError(error, url, request.connectTo)))
       req.on('close', () => controller.signal.removeEventListener('abort', onAbort))
       req.end()
     })

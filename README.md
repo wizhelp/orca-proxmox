@@ -190,12 +190,20 @@ follow [Setup](#setup).
 - **Status bar** (`● 5/5 · 1 backup stale`): remotes up and the main issue, kept current in the
   background; pressing it opens the panel.
 - **Alerts**: Orca notifications when a remote goes offline, a running guest stops, a backup fails
-  (when its task ends, also if it was seen running before) or a backup goes stale; each told once
-  (outages after two consecutive refreshes that both succeeded), bundled when many come at once,
-  and each kind can be muted under Settings → Plugins → Proxmox. Changing the connection starts
-  them from a new baseline.
+  (when its task ends, also if it was seen running before), a backup goes stale, a disk, storage
+  or datastore is 90 % full (or will be within 3 days at the recent rate), or the connection
+  itself (PDM, or a direct PVE or PBS) fails two refreshes in a row; with a notice when that
+  connection, or a remote that was told unreachable, works again. Each is told once (outages
+  after two consecutive refreshes), bundled when many come at once, and each kind can be muted
+  under Settings → Plugins → Proxmox. Changing the connection starts them from a new baseline.
 - **Auto refresh** every 30 seconds (configurable) while the panel is visible, and a clear error
   for an unreachable server, a rejected token, a missing permission or a certificate problem.
+  Network errors read as sentences with what to check (`ENETUNREACH`: no route to that network,
+  is the VPN on?; `ENOTFOUND`: the name does not resolve; `ECONNREFUSED`: nothing listens on that
+  port). While the connection is unreachable, times out or fails TLS, the background refresh
+  backs off (30 s, 1, 2, 5, then every 10 min) until a refresh works, the panel is opened or
+  refreshed, or the connection changes. The plugin log gets one line when a failure starts or
+  changes and one when refreshes work again, not one per refresh.
 - **Connections**: PDM, or PVE hosts and PBS servers directly, or both; each with its own URL,
   token, pinned certificate and sealed secret, added, tested, edited and removed one by one in
   Settings. A connection that cannot be read shows as one unreachable remote; the others still load.
@@ -616,13 +624,16 @@ those have no drag and drop.
 
 ```sh
 npm install                 # TypeScript and Node typings, for type-checking only
-orca plugin types .         # writes .orca/types (also done by dev load/watch)
-npx tsc -p .                # type-check
-orca plugin test . --json   # unit tests: recorded PDM answers, a loopback TLS server for pinning
+npm run typecheck           # writes .orca/types (orca plugin types .), then tsc; emits nothing
+npm test                    # orca plugin test . --json: recorded PDM answers, a loopback TLS server
+npm run validate            # orca plugin validate . --json: the manifest as Orca loads it
 npm run harness             # the panel in a browser with recorded data, to see and drag it;
                             # /listing.html?shot=1|2|3|cover|icon renders the marketplace images
 orca plugin dev watch .     # load into Orca (asks you to approve its access first)
 ```
+
+CI (`.github/workflows/ci.yml`) runs types, typecheck, test and validate on macOS, Linux and
+Windows, with the orca CLI from a pinned Orca release (`ORCA_VERSION` there).
 
 Tests never contact a real server or run the orca CLI. `test/fixtures/recorded-pdm.ts` and
 `recorded-pdm-renamed.ts` hold answers recorded from a real PDM 1.1.10 (scrubbed of public

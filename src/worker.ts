@@ -37,7 +37,7 @@ import { ServerIdentities } from './orca/identify'
 import { OrcaService } from './orca/service'
 import { offerPlan, switchArgs } from './orca/terminal'
 import { cardOffer, estateRevision } from './presence'
-import { Background } from './background'
+import { Background, FailureLog } from './background'
 import { outboundSnapshot, redactDeep, scrubLine } from './scrub'
 import { fileVault, keyFile, memoryVault, type Binding, type Vault } from './vault'
 import { cleanupText, importFile, takeImport, type ImportedConnection } from './importer'
@@ -335,6 +335,10 @@ export default function activate(orca: OrcaWorkerApi): void {
   /** Every message logged passes through here, so a secret that slipped into one is masked. */
   const knownSecrets = new Set<string>()
   const log = (text: string) => orca.log(scrubLine(text, knownSecrets, 2000))
+  /** Refresh failures, logged when they start or change and once when refreshes work again. */
+  const failures = new FailureLog(log, () => clock())
+  /** Brings the background's next tick forward to the normal interval (set once the loop runs). */
+  let wakeLoop: () => void = () => undefined
   /** Only the known secret values replaced: for text that must stay exact, like file paths. */
   const maskKnown = (text: string) => [...knownSecrets].reduce((out, secret) => (secret.length >= 4 ? out.split(secret).join('[redacted]') : out), text)
   const sealer = () => (vault ??= fileVault())
@@ -426,7 +430,11 @@ export default function activate(orca: OrcaWorkerApi): void {
     enrichBindings.clear()
     estate.reset()
     latest = undefined
+    failures.clear()
+    // A new configuration is tried at the normal interval, not after the old one's backoff.
+    const backedOff = loop?.wake() ?? false
     loop?.reset()
+    if (backedOff) wakeLoop()
     // A replaced or removed connection's tunnel stops now, not at the next read.
     if (tunnelManager) {
       const current = await loadConnections()
@@ -449,7 +457,10 @@ export default function activate(orca: OrcaWorkerApi): void {
       alertRemoteOffline: flag(raw.alertRemoteOffline, DEFAULT_SETTINGS.alertRemoteOffline),
       alertGuestStopped: flag(raw.alertGuestStopped, DEFAULT_SETTINGS.alertGuestStopped),
       alertBackupFailed: flag(raw.alertBackupFailed, DEFAULT_SETTINGS.alertBackupFailed),
-      alertBackupStale: flag(raw.alertBackupStale, DEFAULT_SETTINGS.alertBackupStale)
+      alertBackupStale: flag(raw.alertBackupStale, DEFAULT_SETTINGS.alertBackupStale),
+      alertDiskFull: flag(raw.alertDiskFull, DEFAULT_SETTINGS.alertDiskFull),
+      alertConnectionDown: flag(raw.alertConnectionDown, DEFAULT_SETTINGS.alertConnectionDown),
+      alertBackOnline: flag(raw.alertBackOnline, DEFAULT_SETTINGS.alertBackOnline)
     }
   }
 
@@ -996,13 +1007,14 @@ export default function activate(orca: OrcaWorkerApi): void {
         const revision = estateRevision(built)
         if (revisions.at(-1) !== revision && revisions.push(revision) > 8) revisions.shift()
       }
+      if (started === generation) failures.ok(estateScope(list), list.map((c) => c.baseUrl).join(', '))
       return toJson<EstateResponse>({ state: 'ok', snapshot: outboundSnapshot(built, [...knownSecrets]), refreshSeconds })
     } catch (error) {
       if (error instanceof StaleRefreshError || started !== generation) {
         return { state: 'error', refreshSeconds, error: { kind: 'unreachable', message: 'The connection changed during the refresh.' } }
       }
       const info = toSourceError(error)
-      log(`Refresh from ${list.map((c) => c.baseUrl).join(', ')} failed: ${info.kind}: ${info.message}`)
+      failures.failed(estateScope(list), list.map((c) => c.baseUrl).join(', '), info)
       const lastGood = estate.lastGood
       return toJson<EstateResponse>({
         state: 'error',
@@ -1013,7 +1025,11 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
   }
 
-  orca.panels.handle('estate.get', (input) => loadEstate(input?.force))
+  orca.panels.handle('estate.get', (input) => {
+    // The panel polls only while it is visible: someone is looking, so the background stops backing off.
+    if (loop?.wake()) wakeLoop()
+    return loadEstate(input?.force)
+  })
 
   orca.panels.handle('orca.terminal', async ({ place, route, hostKey, destination, revision, title, scope }) => {
     for (const [name, value] of Object.entries({ place, route, hostKey, destination, revision })) {
@@ -1151,16 +1167,34 @@ export default function activate(orca: OrcaWorkerApi): void {
     writeState: (state) => orca.storage.set(ALERT_STATE_KEY, state as unknown as JsonValue),
     log
   })
+  let ticking = false
   const tick = async () => {
+    ticking = true
     try {
       await loop?.tick()
     } catch (error) {
       log(`Background refresh: ${error instanceof Error ? error.message : String(error)}`)
+    } finally {
+      ticking = false
     }
-    const seconds = Math.max(30, (await loadSettings().catch(() => DEFAULT_SETTINGS)).refreshSeconds)
+    // The refresh interval, or longer while the connection keeps failing (30 s up to 10 min).
+    const seconds = loop?.delaySeconds((await loadSettings().catch(() => DEFAULT_SETTINGS)).refreshSeconds) ?? DEFAULT_SETTINGS.refreshSeconds
     // A tick that was awaiting I/O when the worker was deactivated does not start another.
     if (stopped) return
+    clearTimeout(timer)
     timer = setTimeout(() => void tick(), seconds * 1000)
+  }
+  wakeLoop = () => {
+    // A running tick schedules the next one itself, at the interval it now computes.
+    if (ticking || stopped || timer === undefined) return
+    clearTimeout(timer)
+    void loadSettings()
+      .catch(() => DEFAULT_SETTINGS)
+      .then((settings) => {
+        if (ticking || stopped) return
+        clearTimeout(timer)
+        timer = setTimeout(() => void tick(), (loop?.delaySeconds(settings.refreshSeconds) ?? DEFAULT_SETTINGS.refreshSeconds) * 1000)
+      })
   }
   stopped = false
   timer = setTimeout(() => void tick(), 3000)

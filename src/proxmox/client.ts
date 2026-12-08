@@ -148,7 +148,8 @@ export class ProxmoxClient {
       info.hint =
         'Proxmox uses a self-signed certificate by default. Pin its SHA-256 fingerprint (shown under Certificates in Proxmox) after checking it matches.'
     } else if (error.kind === 'unreachable' || error.kind === 'timeout') {
-      info.hint = HINTS[this.options.connection.kind].unreachable
+      // The cause's own hint when the socket error says what it is (no route, no DNS name, ...).
+      info.hint = error.hint ?? HINTS[this.options.connection.kind].unreachable
     }
     return new ApiError(info)
   }

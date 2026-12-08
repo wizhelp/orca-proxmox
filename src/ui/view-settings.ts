@@ -508,7 +508,7 @@ export function settingsView(): HTMLElement {
             h('li', null, `Backups older than ${s.backupStaleHours} h are flagged`),
             h('li', null, `Disk use inside VMs (guest agent): ${onOff(s.guestAgentDisk)}`),
             h('li', null, `Show where Orca runs: ${onOff(s.orcaAwareness)}; status bar: ${onOff(s.statusBar)}`),
-            h('li', null, `Alerts: offline ${onOff(s.alertRemoteOffline)}, stopped ${onOff(s.alertGuestStopped)}, failed backup ${onOff(s.alertBackupFailed)}, stale backup ${onOff(s.alertBackupStale)}`)
+            h('li', null, `Alerts: offline ${onOff(s.alertRemoteOffline)}, stopped ${onOff(s.alertGuestStopped)}, failed backup ${onOff(s.alertBackupFailed)}, stale backup ${onOff(s.alertBackupStale)}, disk full ${onOff(s.alertDiskFull)}, connection down ${onOff(s.alertConnectionDown)}, back online ${onOff(s.alertBackOnline)}`)
           )
         : null
     ])

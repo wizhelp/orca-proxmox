@@ -1,6 +1,7 @@
 // The worker over a mock Orca host and recorded PDM answers: where the secret goes, what the
 // panel gets back, and the error states.
 import { afterEach, assert, mockHost, mountWorker, test, type TestWorker } from 'orca/testing'
+import type { EstateResponse } from '../src/model'
 import { memoryVault, type Binding } from '../src/vault'
 import * as main from '../src/worker'
 import { assertPlainJson } from './fixtures/estate'
@@ -67,7 +68,10 @@ test('starts unconfigured', async () => {
     alertRemoteOffline: true,
     alertGuestStopped: true,
     alertBackupFailed: true,
-    alertBackupStale: true
+    alertBackupStale: true,
+    alertDiskFull: true,
+    alertConnectionDown: true,
+    alertBackOnline: true
   })
   assert.deepEqual(worker.refusals, [])
 })
@@ -254,6 +258,39 @@ test('a rejected token is an auth error that keeps the last good estate', async 
   assert.ok(bad.lastGood && bad.lastGood.guests.length === 7)
   assert.ok(worker.logs.some((line) => line.includes('auth')))
   assert.ok(worker.logs.every((line) => !line.includes(SECRET)))
+})
+
+test('a refresh that keeps failing is logged once, in plain words with a hint, and once when it works again', async () => {
+  const { mapSocketError } = await import('../src/proxmox/http')
+  const routes = pdmRoutes(NOW)
+  const good = mockTransport(routes)
+  let offline = false
+  main.useTestDoubles({
+    transport: async (request) => {
+      if (offline) throw mapSocketError(Object.assign(new Error('connect ENETUNREACH'), { code: 'ENETUNREACH' }), request.url)
+      return good(request)
+    },
+    probe: async () => PIN,
+    now: () => NOW,
+    vault
+  })
+  worker = await mountWorker(main)
+  await worker.request('config.save', { ...input, secret: SECRET })
+  assert.equal((await worker.request('estate.get', {})).state, 'ok')
+  offline = true
+  for (let i = 0; i < 3; i++) {
+    const bad: EstateResponse = await worker.request('estate.get', { force: true })
+    assert.equal(bad.state, 'error')
+    if (bad.state !== 'error') return
+    assert.equal(bad.error.message, 'No route to the network of pdm.example.test:8443 (ENETUNREACH)')
+    assert.equal(bad.error.hint, 'This machine has no route to that network: is the VPN or Wi-Fi it needs connected?')
+  }
+  const failed = worker.logs.filter((line) => line.includes('Refresh from'))
+  assert.equal(failed.length, 1, failed.join('\n'))
+  assert.match(failed[0], /failed: unreachable: No route to the network of pdm\.example\.test:8443 \(ENETUNREACH\) \(This machine has no route/)
+  offline = false
+  assert.equal((await worker.request('estate.get', { force: true })).state, 'ok')
+  assert.equal(worker.logs.filter((line) => line.includes('works again')).length, 1)
 })
 
 test('tests a connection before saving it', async () => {
