@@ -1179,7 +1179,8 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
   }
   // Alert agents (opt-in, off by default): see alert-agent.ts.
-  const alertAgent = registerAlertAgent(orca, { log, notify, secrets: () => knownSecrets })
+  // The agent reads the estate file when it is on and written; else it gets a redacted summary.
+  const alertAgent = registerAlertAgent(orca, { log, notify, secrets: () => knownSecrets, estateFile: () => agents.agentFile() })
 
   if (!background) return
   loop = new Background({

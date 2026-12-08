@@ -1,9 +1,14 @@
 // Alert agents (opt-in): which alerts start one (kinds, cooldown per key, daily cap), that a
 // restart never starts one twice, what happens without agent.launch or with a removed workspace,
-// and the prompt: fenced, sanitized, capped, without addresses or secrets. Synthetic values only.
+// the prompt: fenced, sanitized, capped, without addresses or secrets; and the estate file it is
+// pointed at when that is on and written. Synthetic values only.
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, assert, hostError, mockHost, mountWorker, test, type TestWorker } from 'orca/testing'
 import { AlertAgent, type AlertAgentDeps } from '../src/alert-agent'
 import { Background, type BackgroundDeps } from '../src/background'
+import { estateForAgents, type EstateForAgents } from '../src/estate-agents'
 import {
   buildAgentPrompt,
   decide,
@@ -287,4 +292,38 @@ test('a problem notified once is notified again after an agent did start in betw
   await agent.handle([failed(3)], null)
   assert.equal(f.launched.length, 1)
   assert.deepEqual(f.told, ['Proxmox alert agent: workspace gone', 'Proxmox alert agent: workspace gone'])
+})
+
+test('the alert agent reads the estate file only when it is on and written; else the summary inline', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'orca-proxmox-agent-estate-'))
+  try {
+    const file = join(dir, 'estate.md')
+    const mount = async (settings: Record<string, boolean>) => {
+      let agents: EstateForAgents | undefined
+      const mounted = await mountWorker({ default: (orca) => { agents = estateForAgents(orca, { dir: () => dir, now: () => 0, log: () => undefined, background: false }) } }, { host: mockHost({ settings }) })
+      return { mounted, agents: agents! }
+    }
+    let m = await mount({ estateFile: true })
+    assert.equal(await m.agents.agentFile(), undefined, 'on, but not written yet')
+    await m.mounted.deactivate()
+    writeFileSync(file, '# Proxmox estate\n')
+    m = await mount({ estateFile: true })
+    assert.equal(await m.agents.agentFile(), file)
+    await m.mounted.deactivate()
+    m = await mount({ estateFile: false })
+    assert.equal(await m.agents.agentFile(), undefined, 'turned off: never the file, even a leftover one')
+    await m.mounted.deactivate()
+
+    // The agent's prompt names the file when there is one, else carries the redacted summary.
+    const snap = await renamedEstate()
+    const withFile = fakeAgent({ estateFile: async () => file })
+    await new AlertAgent(withFile.deps).handle([full], snap)
+    assert.ok(withFile.launched[0].prompt.includes(JSON.stringify(file)))
+    assert.ok(!withFile.launched[0].prompt.includes('# Proxmox estate'), 'the file is named, not inlined')
+    const without = fakeAgent({ estateFile: async () => undefined })
+    await new AlertAgent(without.deps).handle([full], snap)
+    assert.match(without.launched[0].prompt, /`{3,}markdown estate\n# Proxmox estate/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

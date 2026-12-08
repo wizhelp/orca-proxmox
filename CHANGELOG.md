@@ -37,8 +37,9 @@ Releases are tagged `vX.Y.Z`. Earlier releases are summarised in the Status tabl
   *backup failed* and *disk almost full*), the plugin starts an agent (default `claude`) in a
   workspace you choose (Settings → Alert agents in the panel, or the palette command **Proxmox:
   Start alert agents in the focused workspace**). The agent gets the alert as fenced, untrusted
-  data without addresses or secrets, a redacted estate summary, and the rule to investigate
-  read-only and end with a short report (cause, impact, next step). At most one agent per alert
+  data without addresses or secrets, the estate file to read when that is on and written (else a
+  redacted estate summary), and the rule to investigate read-only and end with a short report
+  (cause, impact, next step). At most one agent per alert
   key within the cooldown (default 6 h) and a daily cap (default 3), kept across restarts; every
   launch and skip is logged. New settings `alertAgent`, `alertAgentKinds`, `alertAgentWorkspace`,
   `alertAgentName`, `alertAgentCooldownHours`, `alertAgentDailyCap`. The plugin now asks for the
