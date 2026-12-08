@@ -15,9 +15,9 @@ test('tasks of every remote, newest first, with their state', async () => {
     [
       'pve-a/qmstart/314:running',
       'pve-b/vzdump/332:failed',
-      'pve-backup-pbs/backup/main:vm/332:failed',
-      'pve-backup-pbs/backup/main:vm/411:ok',
-      'pve-lab/vzdump/411:ok',
+      'pbs-store/backup/main:vm/332:failed',
+      'pbs-store/backup/main:vm/411:ok',
+      'pve-c/vzdump/411:ok',
       'pve-a/vzstart/431:warning',
       'pve-a/vzshutdown/431:ok',
       'pve-b/aptupdate/:ok'
@@ -45,7 +45,7 @@ test('storages per node, notes, pending updates and link details', async () => {
   assert.equal(a.notes, 'Main node. Runs the PDM VM and the automation containers.')
   assert.equal(a.pendingUpdates, 12)
   assert.equal(snap.hosts.find((h) => h.key === 'pve-b/pve-b')!.pendingUpdates, 0)
-  assert.equal(snap.hosts.find((h) => h.key === 'pve-lab/pve-lab')!.pendingUpdates, undefined, 'PDM has not checked')
+  assert.equal(snap.hosts.find((h) => h.key === 'pve-c/pve-c')!.pendingUpdates, undefined, 'PDM has not checked')
   assert.equal(snap.guests.find((g) => g.key === 'pve-a/320')!.notes, 'Proxmox Datacenter Manager.\nBack up before upgrades.')
   assert.deepEqual(snap.guests.find((g) => g.key === 'pve-b/332')!.tags, ['prod', 'web'])
   const remoteB = snap.remotes.find((r) => r.id === 'pve-b')!

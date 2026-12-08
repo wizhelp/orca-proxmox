@@ -1,5 +1,5 @@
 // Recorded from the same real PDM 1.1.10 after its servers were renamed: remotes
-// pve-a, pve-b, pve-backup, pve-lab (PVE) and pve-backup-pbs (PBS), plus each node's
+// pve-a, pve-b, pve-store, pve-c (PVE) and pbs-store (PBS), plus each node's
 // network, each guest's config (reduced to name, hostname, net* and ipconfig*) and the RRD history
 // of nodes, running guests and the datastore (reduced to the fields read). Scrubbed: guest
 // names, hostnames and backup comments, public addresses (to 203.0.113.0/24), fingerprints, MAC
@@ -29,7 +29,7 @@ export const renamedRoutes: Record<string, unknown> = {
     },
     {
       "authid": "pdm@pve!pdm",
-      "id": "pve-backup",
+      "id": "pve-store",
       "nodes": [
         "10.0.0.2:8006,fingerprint=00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:02"
       ],
@@ -38,7 +38,7 @@ export const renamedRoutes: Record<string, unknown> = {
     },
     {
       "authid": "pdm@pve!pdm",
-      "id": "pve-lab",
+      "id": "pve-c",
       "nodes": [
         "10.0.0.4:8006,fingerprint=00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:03"
       ],
@@ -47,7 +47,7 @@ export const renamedRoutes: Record<string, unknown> = {
     },
     {
       "authid": "pdm@pbs!pdm",
-      "id": "pve-backup-pbs",
+      "id": "pbs-store",
       "nodes": [
         "10.0.0.2:8007,fingerprint=00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:04"
       ],
@@ -199,18 +199,18 @@ export const renamedRoutes: Record<string, unknown> = {
       ]
     },
     {
-      "remote": "pve-backup",
+      "remote": "pve-store",
       "resources": [
         {
           "cpu": 0,
           "disk": 0,
-          "id": "remote/pve-backup/guest/9100",
+          "id": "remote/pve-store/guest/9100",
           "maxcpu": 1,
           "maxdisk": 3221225472,
           "maxmem": 1073741824,
           "mem": 0,
-          "name": "vm-pve-backup-9100",
-          "node": "pve-backup",
+          "name": "vm-pve-store-9100",
+          "node": "pve-store",
           "pool": "",
           "status": "stopped",
           "template": true,
@@ -221,21 +221,21 @@ export const renamedRoutes: Record<string, unknown> = {
         {
           "cgroup-mode": 2,
           "cpu": 0.00224578914535246,
-          "id": "remote/pve-backup/node/pve-backup",
+          "id": "remote/pve-store/node/pve-store",
           "level": "",
           "maxcpu": 8,
           "maxmem": 67198672896,
           "mem": 2711158784,
-          "node": "pve-backup",
+          "node": "pve-store",
           "status": "online",
           "type": "pve-node",
           "uptime": 3156
         },
         {
           "disk": 170752692224,
-          "id": "remote/pve-backup/storage/pve-backup/backup-offsite",
+          "id": "remote/pve-store/storage/pve-store/backup-offsite",
           "maxdisk": 467909804032,
-          "node": "pve-backup",
+          "node": "pve-store",
           "shared": false,
           "status": "available",
           "storage": "backup-offsite",
@@ -243,20 +243,20 @@ export const renamedRoutes: Record<string, unknown> = {
         },
         {
           "disk": 170752692224,
-          "id": "remote/pve-backup/storage/pve-backup/local",
+          "id": "remote/pve-store/storage/pve-store/local",
           "maxdisk": 467909804032,
-          "node": "pve-backup",
+          "node": "pve-store",
           "shared": false,
           "status": "available",
           "storage": "local",
           "type": "pve-storage"
         },
         {
-          "id": "remote/pve-backup/network/pve-backup/zone/localnetwork",
+          "id": "remote/pve-store/network/pve-store/zone/localnetwork",
           "legacy": false,
           "network": "localnetwork",
           "network_type": "zone",
-          "node": "pve-backup",
+          "node": "pve-store",
           "status": "available",
           "type": "pve-network",
           "zone-type": ""
@@ -264,18 +264,18 @@ export const renamedRoutes: Record<string, unknown> = {
       ]
     },
     {
-      "remote": "pve-lab",
+      "remote": "pve-c",
       "resources": [
         {
           "cpu": 0.034297353016157,
           "disk": 0,
-          "id": "remote/pve-lab/guest/410",
+          "id": "remote/pve-c/guest/410",
           "maxcpu": 6,
           "maxdisk": 161061273600,
           "maxmem": 25769803776,
           "mem": 3892367360,
-          "name": "vm-pve-lab-410",
-          "node": "pve-lab",
+          "name": "vm-pve-c-410",
+          "node": "pve-c",
           "pool": "",
           "status": "running",
           "template": false,
@@ -286,13 +286,13 @@ export const renamedRoutes: Record<string, unknown> = {
         {
           "cpu": 0.00962893600720986,
           "disk": 0,
-          "id": "remote/pve-lab/guest/411",
+          "id": "remote/pve-c/guest/411",
           "maxcpu": 4,
           "maxdisk": 64424509440,
           "maxmem": 6442450944,
           "mem": 1087705088,
-          "name": "vm-pve-lab-411",
-          "node": "pve-lab",
+          "name": "vm-pve-c-411",
+          "node": "pve-c",
           "pool": "",
           "status": "running",
           "template": false,
@@ -303,21 +303,21 @@ export const renamedRoutes: Record<string, unknown> = {
         {
           "cgroup-mode": 2,
           "cpu": 0.034273916035788,
-          "id": "remote/pve-lab/node/pve-lab",
+          "id": "remote/pve-c/node/pve-c",
           "level": "",
           "maxcpu": 8,
           "maxmem": 67198427136,
           "mem": 8706981888,
-          "node": "pve-lab",
+          "node": "pve-c",
           "status": "online",
           "type": "pve-node",
           "uptime": 2996
         },
         {
           "disk": 80194551808,
-          "id": "remote/pve-lab/storage/pve-lab/local",
+          "id": "remote/pve-c/storage/pve-c/local",
           "maxdisk": 467909804032,
-          "node": "pve-lab",
+          "node": "pve-c",
           "shared": false,
           "status": "available",
           "storage": "local",
@@ -325,20 +325,20 @@ export const renamedRoutes: Record<string, unknown> = {
         },
         {
           "disk": 170752692224,
-          "id": "remote/pve-lab/storage/pve-lab/pbs-gamma",
+          "id": "remote/pve-c/storage/pve-c/pbs-gamma",
           "maxdisk": 467909804032,
-          "node": "pve-lab",
+          "node": "pve-c",
           "shared": true,
           "status": "available",
           "storage": "pbs-gamma",
           "type": "pve-storage"
         },
         {
-          "id": "remote/pve-lab/network/pve-lab/zone/localnetwork",
+          "id": "remote/pve-c/network/pve-c/zone/localnetwork",
           "legacy": false,
           "network": "localnetwork",
           "network_type": "zone",
-          "node": "pve-lab",
+          "node": "pve-c",
           "status": "available",
           "type": "pve-network",
           "zone-type": ""
@@ -346,11 +346,11 @@ export const renamedRoutes: Record<string, unknown> = {
       ]
     },
     {
-      "remote": "pve-backup-pbs",
+      "remote": "pbs-store",
       "resources": [
         {
           "cpu": 0.0020220874163944247,
-          "id": "remote/pve-backup-pbs/node/localhost",
+          "id": "remote/pbs-store/node/localhost",
           "maxcpu": 8,
           "maxmem": 67198672896,
           "mem": 2712936448,
@@ -360,7 +360,7 @@ export const renamedRoutes: Record<string, unknown> = {
         },
         {
           "disk": 170752692224,
-          "id": "remote/pve-backup-pbs/datastore/main",
+          "id": "remote/pbs-store/datastore/main",
           "maxdisk": 467909804032,
           "name": "main",
           "type": "pbs-datastore",
@@ -732,11 +732,11 @@ export const renamedRoutes: Record<string, unknown> = {
       "type": "bridge"
     }
   ],
-  "/pve/remotes/pve-backup/qemu/9100/config?state=active": {
-    "name": "vm-pve-backup-9100",
+  "/pve/remotes/pve-store/qemu/9100/config?state=active": {
+    "name": "vm-pve-store-9100",
     "net0": "bridge=vmbr20"
   },
-  "/pve/remotes/pve-backup/nodes/pve-backup/status": {
+  "/pve/remotes/pve-store/nodes/pve-store/status": {
     "boot-info": {
       "mode": "legacy-bios"
     },
@@ -784,7 +784,7 @@ export const renamedRoutes: Record<string, unknown> = {
     "uptime": 3364,
     "wait": 0.000102811776712882
   },
-  "/pve/remotes/pve-backup/nodes/pve-backup/network": [
+  "/pve/remotes/pve-store/nodes/pve-store/network": [
     {
       "active": true,
       "address": "203.0.113.3",
@@ -806,17 +806,17 @@ export const renamedRoutes: Record<string, unknown> = {
       "type": "eth"
     }
   ],
-  "/pve/remotes/pve-lab/qemu/410/config?state=active": {
+  "/pve/remotes/pve-c/qemu/410/config?state=active": {
     "ipconfig0": "ip=10.0.30.10/24,gw=10.0.30.1",
-    "name": "vm-pve-lab-410",
+    "name": "vm-pve-c-410",
     "net0": "bridge=vmbr1"
   },
-  "/pve/remotes/pve-lab/qemu/411/config?state=active": {
+  "/pve/remotes/pve-c/qemu/411/config?state=active": {
     "ipconfig0": "ip=10.0.30.11/24,gw=10.0.30.1",
-    "name": "vm-pve-lab-411",
+    "name": "vm-pve-c-411",
     "net0": "bridge=vmbr1"
   },
-  "/pve/remotes/pve-lab/nodes/pve-lab/status": {
+  "/pve/remotes/pve-c/nodes/pve-c/status": {
     "boot-info": {
       "mode": "legacy-bios"
     },
@@ -864,7 +864,7 @@ export const renamedRoutes: Record<string, unknown> = {
     "uptime": 3201,
     "wait": 0.000606623984777666
   },
-  "/pve/remotes/pve-lab/nodes/pve-lab/network": [
+  "/pve/remotes/pve-c/nodes/pve-c/network": [
     {
       "active": true,
       "address": "203.0.113.4",
@@ -1389,7 +1389,7 @@ export const renamedRoutes: Record<string, unknown> = {
     { "time": 1792064904, "cpu-current": 0.003069, "mem-used": 7450000000, "mem-total": 67190000000, "net-in": 4859, "net-out": 4298, "disk-used": 125100000000, "disk-total": 467600000000 },
     { "time": 1792064964, "cpu-current": 0.004652, "mem-used": 7464000000, "mem-total": 67190000000, "net-in": 18000, "net-out": 23170, "disk-used": 125100000000, "disk-total": 467600000000 }
   ],
-  "/pve/remotes/pve-backup/nodes/pve-backup/rrddata?timeframe=hour&cf=AVERAGE": [
+  "/pve/remotes/pve-store/nodes/pve-store/rrddata?timeframe=hour&cf=AVERAGE": [
     { "time": 1792061365, "cpu-current": 0.002579, "mem-used": 2683000000, "mem-total": 67200000000, "net-in": 3206, "net-out": 5821, "disk-used": 170800000000, "disk-total": 467900000000 },
     { "time": 1792061425, "cpu-current": 0.002241, "mem-used": 2688000000, "mem-total": 67200000000, "net-in": 2814, "net-out": 5184, "disk-used": 170800000000, "disk-total": 467900000000 },
     { "time": 1792061485, "cpu-current": 0.004909, "mem-used": 2700000000, "mem-total": 67200000000, "net-in": 2766, "net-out": 4499, "disk-used": 170800000000, "disk-total": 467900000000 },
@@ -1452,7 +1452,7 @@ export const renamedRoutes: Record<string, unknown> = {
     { "time": 1792064905, "cpu-current": 0.001872, "mem-used": 2736000000, "mem-total": 67200000000, "net-in": 2526, "net-out": 4558, "disk-used": 170800000000, "disk-total": 467900000000 },
     { "time": 1792064965, "cpu-current": 0.002152, "mem-used": 2734000000, "mem-total": 67200000000, "net-in": 3342, "net-out": 7446, "disk-used": 170800000000, "disk-total": 467900000000 }
   ],
-  "/pve/remotes/pve-lab/qemu/410/rrddata?timeframe=hour&cf=AVERAGE": [
+  "/pve/remotes/pve-c/qemu/410/rrddata?timeframe=hour&cf=AVERAGE": [
     { "time": 1792061366, "cpu-current": 0.03338, "mem-used": 3828000000, "mem-total": 25770000000, "net-in": 275.8, "net-out": 392, "disk-total": 161100000000 },
     { "time": 1792061426, "cpu-current": 0.0335, "mem-used": 3841000000, "mem-total": 25770000000, "net-in": 272.1, "net-out": 387, "disk-total": 161100000000 },
     { "time": 1792061486, "cpu-current": 0.03315, "mem-used": 3830000000, "mem-total": 25770000000, "net-in": 267.3, "net-out": 381.4, "disk-total": 161100000000 },
@@ -1515,7 +1515,7 @@ export const renamedRoutes: Record<string, unknown> = {
     { "time": 1792064906, "cpu-current": 0.03371, "mem-used": 3943000000, "mem-total": 25770000000, "net-in": 274.9, "net-out": 390, "disk-total": 161100000000 },
     { "time": 1792064966, "cpu-current": 0.03273, "mem-used": 3956000000, "mem-total": 25770000000, "net-in": 273.9, "net-out": 404.3, "disk-total": 161100000000 }
   ],
-  "/pve/remotes/pve-lab/qemu/411/rrddata?timeframe=hour&cf=AVERAGE": [
+  "/pve/remotes/pve-c/qemu/411/rrddata?timeframe=hour&cf=AVERAGE": [
     { "time": 1792061366, "cpu-current": 0.0123, "mem-used": 1099000000, "mem-total": 6442000000, "net-in": 395.9, "net-out": 451.2, "disk-total": 64420000000 },
     { "time": 1792061426, "cpu-current": 0.0121, "mem-used": 1091000000, "mem-total": 6442000000, "net-in": 403.4, "net-out": 471.2, "disk-total": 64420000000 },
     { "time": 1792061486, "cpu-current": 0.01217, "mem-used": 1101000000, "mem-total": 6442000000, "net-in": 389.5, "net-out": 448.8, "disk-total": 64420000000 },
@@ -1578,7 +1578,7 @@ export const renamedRoutes: Record<string, unknown> = {
     { "time": 1792064906, "cpu-current": 0.01211, "mem-used": 1109000000, "mem-total": 6442000000, "net-in": 399.9, "net-out": 461.2, "disk-total": 64420000000 },
     { "time": 1792064966, "cpu-current": 0.008804, "mem-used": 1099000000, "mem-total": 6442000000, "net-in": 275.1, "net-out": 359.7, "disk-total": 64420000000 }
   ],
-  "/pve/remotes/pve-lab/nodes/pve-lab/rrddata?timeframe=hour&cf=AVERAGE": [
+  "/pve/remotes/pve-c/nodes/pve-c/rrddata?timeframe=hour&cf=AVERAGE": [
     { "time": 1792061367, "cpu-current": 0.02804, "mem-used": 8521000000, "mem-total": 67200000000, "net-in": 2000, "net-out": 1583, "disk-used": 80160000000, "disk-total": 467900000000 },
     { "time": 1792061427, "cpu-current": 0.02842, "mem-used": 8514000000, "mem-total": 67200000000, "net-in": 2182, "net-out": 1698, "disk-used": 80160000000, "disk-total": 467900000000 },
     { "time": 1792061487, "cpu-current": 0.03041, "mem-used": 8543000000, "mem-total": 67200000000, "net-in": 2847, "net-out": 2873, "disk-used": 80160000000, "disk-total": 467900000000 },
@@ -1641,7 +1641,7 @@ export const renamedRoutes: Record<string, unknown> = {
     { "time": 1792064907, "cpu-current": 0.02862, "mem-used": 8742000000, "mem-total": 67200000000, "net-in": 2287, "net-out": 2168, "disk-used": 80200000000, "disk-total": 467900000000 },
     { "time": 1792064967, "cpu-current": 0.02688, "mem-used": 8741000000, "mem-total": 67200000000, "net-in": 2665, "net-out": 4178, "disk-used": 80200000000, "disk-total": 467900000000 }
   ],
-  "/pbs/remotes/pve-backup-pbs/rrddata?timeframe=hour&cf=AVERAGE": [
+  "/pbs/remotes/pbs-store/rrddata?timeframe=hour&cf=AVERAGE": [
     { "time": 1792061367, "cpu-current": 0.002506, "mem-used": 2683000000, "mem-total": 67200000000, "net-in": 3207, "net-out": 5823, "disk-used": 170800000000, "disk-total": 467900000000 },
     { "time": 1792061427, "cpu-current": 0.002135, "mem-used": 2684000000, "mem-total": 67200000000, "net-in": 2813, "net-out": 5184, "disk-used": 170800000000, "disk-total": 467900000000 },
     { "time": 1792061487, "cpu-current": 0.004951, "mem-used": 2702000000, "mem-total": 67200000000, "net-in": 2768, "net-out": 4499, "disk-used": 170800000000, "disk-total": 467900000000 },
@@ -1704,7 +1704,7 @@ export const renamedRoutes: Record<string, unknown> = {
     { "time": 1792064907, "cpu-current": 0.001759, "mem-used": 2734000000, "mem-total": 67200000000, "net-in": 2529, "net-out": 4557, "disk-used": 170800000000, "disk-total": 467900000000 },
     { "time": 1792064967, "cpu-current": 0.002141, "mem-used": 2735000000, "mem-total": 67200000000, "net-in": 3342, "net-out": 7448, "disk-used": 170800000000, "disk-total": 467900000000 }
   ],
-  "/pbs/remotes/pve-backup-pbs/datastore/main/rrddata?timeframe=day&cf=AVERAGE": [
+  "/pbs/remotes/pbs-store/datastore/main/rrddata?timeframe=day&cf=AVERAGE": [
     { "time": 1792059988, "disk-used": 170800000000, "disk-total": 467900000000 },
     { "time": 1792060048, "disk-used": 170800000000, "disk-total": 467900000000 },
     { "time": 1792060108, "disk-used": 170800000000, "disk-total": 467900000000 },
@@ -2545,7 +2545,7 @@ export const renamedRoutes: Record<string, unknown> = {
     { "time": 1792064914, "cpu-current": 0.02357, "mem-used": 22680000000, "mem-total": 67340000000, "net-in": 5012, "net-out": 4617, "disk-used": 285700000000, "disk-total": 467900000000 },
     { "time": 1792064974, "cpu-current": 0.02906, "mem-used": 22670000000, "mem-total": 67340000000, "net-in": 6136, "net-out": 10380, "disk-used": 285700000000, "disk-total": 467900000000 }
   ],
-  "/pbs/remotes/pve-backup-pbs/status": {
+  "/pbs/remotes/pbs-store/status": {
     "boot-info": {
       "mode": "legacy-bios",
       "secureboot": false
@@ -2589,12 +2589,12 @@ export const renamedRoutes: Record<string, unknown> = {
     "uptime": 3356,
     "wait": 0
   },
-  "/remotes/remote/pve-backup-pbs/version": {
+  "/remotes/remote/pbs-store/version": {
     "release": "14",
     "repoid": "0000000000000000000000000000000000000000",
     "version": "4.2"
   },
-  "/pbs/remotes/pve-backup-pbs/datastore/main/namespaces": [
+  "/pbs/remotes/pbs-store/datastore/main/namespaces": [
     {
       "ns": ""
     },
@@ -2608,7 +2608,7 @@ export const renamedRoutes: Record<string, unknown> = {
       "ns": "delta"
     }
   ],
-  "/pbs/remotes/pve-backup-pbs/datastore/main/snapshots": [
+  "/pbs/remotes/pbs-store/datastore/main/snapshots": [
     {
       "backup-id": "431",
       "backup-time": 1792045387,
@@ -3056,8 +3056,8 @@ export const renamedRoutes: Record<string, unknown> = {
       "size": 128849577504
     }
   ],
-  "/pbs/remotes/pve-backup-pbs/datastore/main/snapshots?ns=alpha": [],
-  "/pbs/remotes/pve-backup-pbs/datastore/main/snapshots?ns=beta": [
+  "/pbs/remotes/pbs-store/datastore/main/snapshots?ns=alpha": [],
+  "/pbs/remotes/pbs-store/datastore/main/snapshots?ns=beta": [
     {
       "backup-id": "431",
       "backup-time": 1792045750,
@@ -3214,7 +3214,7 @@ export const renamedRoutes: Record<string, unknown> = {
       "size": 64424510435
     }
   ],
-  "/pbs/remotes/pve-backup-pbs/datastore/main/snapshots?ns=delta": [
+  "/pbs/remotes/pbs-store/datastore/main/snapshots?ns=delta": [
     {
       "backup-id": "411",
       "backup-time": 1792058543,

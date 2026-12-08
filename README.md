@@ -474,7 +474,7 @@ single entry.
    (Orca may reach the target at another address), shown as such, and a paired server deployed
    over that target keeps it; the answers themselves stay in the worker.
 5. **By name**: a node, a single-node remote, a guest name or an LXC hostname, ignoring case and
-   domain; `pve-backups` also matches `pve-backup`.
+   domain; `pve-stores` also matches `pve-store`.
 
 Only a unique match counts: a private address used on two clusters places nothing. Every Orca
 host stays listed: one that nothing places is shown under **Not placed yet** in the Orca view,

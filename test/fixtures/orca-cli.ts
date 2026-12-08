@@ -20,7 +20,7 @@ export const recordedOrcaCli = {
         },
         {
           "kind": "ssh",
-          "name": "pve-backups",
+          "name": "pve-stores",
           "id": "ssh-example-a01",
           "connected": true,
           "connectionStatus": "connected"
@@ -34,7 +34,7 @@ export const recordedOrcaCli = {
         },
         {
           "kind": "ssh",
-          "name": "pve-lab",
+          "name": "pve-c",
           "id": "ssh-example-ce3",
           "connected": true,
           "connectionStatus": "connected"
@@ -58,7 +58,7 @@ export const recordedOrcaCli = {
         },
         {
           "kind": "environment",
-          "name": "server-lab",
+          "name": "server-c",
           "id": "f5613273-66af-43ff-8449-d496f19ff80e"
         },
         {
@@ -89,7 +89,7 @@ export const recordedOrcaCli = {
         },
         {
           "id": "f5613273-66af-43ff-8449-d496f19ff80e",
-          "name": "server-lab",
+          "name": "server-c",
           "orcadDeployment": {
             "sshTargetId": "ssh-example-ce3"
           }
@@ -355,7 +355,7 @@ export const recordedOrcaCli = {
         ]
       }
     },
-    "server-lab": {
+    "server-c": {
       "ok": true,
       "result": {
         "worktrees": [
@@ -372,7 +372,7 @@ export const recordedOrcaCli = {
             "repo": "root",
             "displayName": "root",
             "environment": {
-              "name": "server-lab"
+              "name": "server-c"
             },
             "agents": []
           }

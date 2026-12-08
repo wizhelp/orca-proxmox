@@ -38,9 +38,9 @@ test('one Orca per machine: each SSH target and the server paired over it are on
     inventory.hosts.map((h) => `${h.kind}:${h.name}${h.paired ? ` (paired as ${h.paired.name})` : ''}`),
     [
       'local:DESKTOP-EXAMPLE',
-      'ssh:pve-backups (paired as 203.0.113.3)',
+      'ssh:pve-stores (paired as 203.0.113.3)',
       'ssh:pve-a (paired as server-a)',
-      'ssh:pve-lab (paired as server-lab)',
+      'ssh:pve-c (paired as server-c)',
       'ssh:pve-b (paired as server-b)'
     ]
   )
@@ -94,9 +94,9 @@ test('a link set on a paired server before the merge still places its machine', 
 
 test('a paired server that does not answer is a warning, not a failure', async () => {
   const inventory = await readOrcaInventory(
-    recordedCli({ 'worktree ps --environment server-lab': new Error('environment unreachable'), 'bot list': new Error('timed out') })
+    recordedCli({ 'worktree ps --environment server-c': new Error('environment unreachable'), 'bot list': new Error('timed out') })
   )
-  assert.deepEqual(inventory.warnings, ['orca bot list: timed out', 'Workspaces on server-lab: environment unreachable'])
+  assert.deepEqual(inventory.warnings, ['orca bot list: timed out', 'Workspaces on server-c: environment unreachable'])
   assert.equal(inventory.bots.length, 0)
   assert.equal(inventory.workspaces.length, 12)
   await assert.rejects(readOrcaInventory(recordedCli({ 'host list': new Error('runtime_unavailable') })), /orca host list/)
@@ -106,10 +106,10 @@ test('places every Orca host on the renamed estate', async () => {
   const snap = await renamedEstate()
   assert.deepEqual(placement(snap.orca!.hosts), {
     'DESKTOP-EXAMPLE': '-',
-    // `pve-backups` names the node `pve-backup`: a plural is tolerated.
-    'pve-backups': 'node:pve-backup/pve-backup (name)',
+    // `pve-stores` names the node `pve-store`: a plural is tolerated.
+    'pve-stores': 'node:pve-store/pve-store (name)',
     'pve-a': 'node:pve-a/pve-a (name)',
-    'pve-lab': 'node:pve-lab/pve-lab (name)',
+    'pve-c': 'node:pve-c/pve-c (name)',
     'pve-b': 'node:pve-b/pve-b (name)'
   })
   // One Orca on each of the four nodes, never two.
@@ -127,7 +127,7 @@ test('places every Orca host on the renamed estate', async () => {
 test('addresses and hostnames come from node networks and guest configs', async () => {
   const snap = await renamedEstate()
   const node = (key: string) => snap.hosts.find((h) => h.key === key)!
-  assert.deepEqual(node('pve-backup/pve-backup').addresses, ['10.0.0.2', '203.0.113.3'])
+  assert.deepEqual(node('pve-store/pve-store').addresses, ['10.0.0.2', '203.0.113.3'])
   assert.deepEqual(node('pve-a/pve-a').addresses, ['10.0.10.1', '203.0.113.1'])
   const guest = (key: string) => snap.guests.find((g) => g.key === key)!
   assert.deepEqual(guest('pve-a/430').addresses, ['10.0.10.20'])
@@ -153,7 +153,7 @@ test('placing by address, by guest name, and by hand', async () => {
     { 'ssh:manual': 'guest:pve-b/332', 'ssh:somewhere-else': 'node:does/not-exist' }
   )
   assert.deepEqual(placement(placed), {
-    '203.0.113.3': 'node:pve-backup/pve-backup (address)',
+    '203.0.113.3': 'node:pve-store/pve-store (address)',
     '10.0.10.30': 'guest:pve-a/320 (address)',
     '10.0.10.10': '-',
     'ct-pve-a-431.lan': 'guest:pve-a/431 (name)',
@@ -161,8 +161,8 @@ test('placing by address, by guest name, and by hand', async () => {
     'pve-b': 'guest:pve-b/332 (manual)'
   })
   // "Not on Proxmox" wins over a name that would match.
-  const none = placeOrcaHosts([host('pve-lab')], snap, { 'ssh:pve-lab': 'none' })
-  assert.deepEqual(placement(none), { 'pve-lab': 'manual' })
+  const none = placeOrcaHosts([host('pve-c')], snap, { 'ssh:pve-c': 'none' })
+  assert.deepEqual(placement(none), { 'pve-c': 'manual' })
   assert.equal(normalizeName('PVE-A.example.com'), 'pve-a')
 })
 

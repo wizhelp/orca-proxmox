@@ -33,7 +33,7 @@ function fakeDeps(answers: EstateResponse[], settings = DEFAULT_SETTINGS, now = 
 test('the status bar follows the estate; alerts come once, after the baseline', async () => {
   const snap = await renamedEstate()
   const down = clone(snap)
-  down.remotes.find((r) => r.id === 'pve-lab')!.online = false
+  down.remotes.find((r) => r.id === 'pve-c')!.online = false
   const ok = (s: EstateSnapshot): EstateResponse => ({ state: 'ok', snapshot: s, refreshSeconds: 30 })
   const at = (s: EstateSnapshot, t: number) => ({ ...clone(s), fetchedAt: t })
   const { deps, bar, told } = fakeDeps([ok(snap), ok(at(down, 1)), ok(at(down, 2)), ok(at(down, 3)), { state: 'error', refreshSeconds: 30, error: { kind: 'auth', message: 'token rejected' } }])
@@ -44,13 +44,13 @@ test('the status bar follows the estate; alerts come once, after the baseline', 
   assert.match(bar[1].text, /^● 4\/5/)
   assert.equal(bar[1].tone, 'danger')
   assert.deepEqual(bar[4], { text: 'Proxmox: error', tone: 'danger', visible: true })
-  assert.deepEqual(told, ['pve-lab is unreachable'], 'confirmed on the second refresh, told once')
+  assert.deepEqual(told, ['pve-c is unreachable'], 'confirmed on the second refresh, told once')
 })
 
 test('muted alerts and a hidden status bar', async () => {
   const snap = await renamedEstate()
   const down = clone(snap)
-  down.remotes.find((r) => r.id === 'pve-lab')!.online = false
+  down.remotes.find((r) => r.id === 'pve-c')!.online = false
   const ok = (s: EstateSnapshot): EstateResponse => ({ state: 'ok', snapshot: s, refreshSeconds: 30 })
   const at = (s: EstateSnapshot, t: number) => ({ ...clone(s), fetchedAt: t })
   const { deps, bar, told } = fakeDeps([ok(snap), ok(at(down, 1)), ok(at(down, 2))], { ...DEFAULT_SETTINGS, alertRemoteOffline: false, statusBar: false })
@@ -63,7 +63,7 @@ test('muted alerts and a hidden status bar', async () => {
 test('an outage is confirmed by two measured snapshots: not a cached one, not across a gap', async () => {
   const snap = await renamedEstate()
   const down = clone(snap)
-  down.remotes.find((r) => r.id === 'pve-lab')!.online = false
+  down.remotes.find((r) => r.id === 'pve-c')!.online = false
   const ok = (s: EstateSnapshot, t: number): EstateResponse => ({ state: 'ok', snapshot: { ...clone(s), fetchedAt: t }, refreshSeconds: 30 })
   const failed: EstateResponse = { state: 'error', refreshSeconds: 30, error: { kind: 'unreachable', message: 'timeout' } }
   // Baseline, down, the same snapshot again (cached), a failed refresh, down, down.
@@ -74,13 +74,13 @@ test('an outage is confirmed by two measured snapshots: not a cached one, not ac
   await loop.tick()
   assert.deepEqual(told, [], 'the gap started the count over')
   await loop.tick()
-  assert.deepEqual(told, ['pve-lab is unreachable'])
+  assert.deepEqual(told, ['pve-c is unreachable'])
 })
 
 test('a backup seen running and then failed is told once; another configuration starts a new baseline', async () => {
   const snap = await renamedEstate()
   const backup = (state: 'running' | 'failed', upid: string, end?: number) => ({
-    key: upid, remote: 'pve-lab', remoteType: 'pve' as const, node: 'pve-lab', type: 'vzdump', user: 'root@pam', id: '105', start: 1000, state, ...(end ? { end, status: 'job errors' } : {})
+    key: upid, remote: 'pve-c', remoteType: 'pve' as const, node: 'pve-c', type: 'vzdump', user: 'root@pam', id: '105', start: 1000, state, ...(end ? { end, status: 'job errors' } : {})
   })
   const withTasks = (t: number, tasks: ReturnType<typeof backup>[], scope = snap.connectionId): EstateResponse => ({ state: 'ok', snapshot: { ...clone(snap), connectionId: scope, fetchedAt: t, tasks }, refreshSeconds: 30 })
   const { deps, told } = fakeDeps([
@@ -281,12 +281,12 @@ test('the worker opens terminals and the panel through the orca CLI', async () =
   worker = await mountWorker(main, { host })
   await worker.request('config.save', { baseUrl: 'https://pdm.example.test:8443', tokenId: 'monitor@pdm!orca', fingerprint: FIXTURE_PIN, secret: 's' })
   const snap = ((await worker.request('estate.get', {})) as { snapshot: EstateSnapshot }).snapshot
-  const lab = snap.orca!.hosts.find((h) => h.name === 'pve-lab')!
+  const lab = snap.orca!.hosts.find((h) => h.name === 'pve-c')!
   // What the card at lab's place shows, sent back as the panel does.
   const place = `${lab.runsOn!.kind}:${lab.runsOn!.key}`
   const offer = cardOffer(snap, place)!
   assert.deepEqual([offer.route, offer.host?.key], ['workspace', lab.key])
-  const card = { place, route: offer.route as 'workspace', hostKey: lab.key, destination: offer.destination, revision: estateRevision(snap), title: 'pve-lab', scope: snap.connectionId }
+  const card = { place, route: offer.route as 'workspace', hostKey: lab.key, destination: offer.destination, revision: estateRevision(snap), title: 'pve-c', scope: snap.connectionId }
   type Opened = { how: 'workspace' | 'ssh'; navigated: boolean; where: string }
   const opened = (answer: Opened | { stale: string }): Opened => {
     assert.ok(!('stale' in answer), JSON.stringify(answer))
@@ -303,7 +303,7 @@ test('the worker opens terminals and the panel through the orca CLI', async () =
   switched = false
   const hidden = opened(await worker.request('orca.terminal', card))
   assert.equal(hidden.navigated, false)
-  assert.match(hidden.where, /server-lab/)
+  assert.match(hidden.where, /server-c/)
   // The plugin keeps the handles it opened, to tell them apart later.
   const kept = host.data().storage.terminals as { handle: string; environment: string }[]
   assert.deepEqual(kept.map((k) => [k.handle, k.environment]), [['t1', labEnv], ['t1', labEnv]])
