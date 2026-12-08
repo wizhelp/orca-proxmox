@@ -236,6 +236,55 @@
         "type": "string",
         "default": "",
         "maxLength": 200
+      },
+      {
+        "key": "alertAgent",
+        "title": "Alert agent: investigate alerts",
+        "description": "Off by default. When an alert of the kinds below fires (and its notification is on), start an agent in the chosen workspace that investigates read-only and ends with a short report. The alert text reaches it as untrusted data, without addresses. Needs agent access (agent:launch, workspace:read).",
+        "type": "boolean",
+        "default": false
+      },
+      {
+        "key": "alertAgentKinds",
+        "title": "Alert agent: alert kinds",
+        "description": "Comma-separated: backupFailed, backupStale, diskFull, guestStopped, connectionDown, remoteOffline, certExpiring, quorumLost.",
+        "type": "string",
+        "default": "backupFailed, diskFull",
+        "maxLength": 200
+      },
+      {
+        "key": "alertAgentWorkspace",
+        "title": "Alert agent: workspace id",
+        "description": "The workspace alert agents start in. Choose it in the Proxmox panel (Settings, Alert agents) or with the palette command; it is checked before each start.",
+        "type": "string",
+        "default": "",
+        "maxLength": 300
+      },
+      {
+        "key": "alertAgentName",
+        "title": "Alert agent: agent",
+        "description": "The agent Orca starts, by its Orca name (claude, codex, gemini ...).",
+        "type": "string",
+        "default": "claude",
+        "maxLength": 40
+      },
+      {
+        "key": "alertAgentCooldownHours",
+        "title": "Alert agent: cooldown per alert (hours)",
+        "description": "The same alert starts no second agent within this time, across restarts.",
+        "type": "integer",
+        "default": 6,
+        "minimum": 1,
+        "maximum": 168
+      },
+      {
+        "key": "alertAgentDailyCap",
+        "title": "Alert agent: most agents per day",
+        "description": "At most this many alert agents start in 24 hours; alerts that fire together share one agent.",
+        "type": "integer",
+        "default": 3,
+        "minimum": 1,
+        "maximum": 20
       }
     ],
     "commands": [
@@ -258,6 +307,10 @@
       {
         "id": "proxmox.estateFilePath",
         "title": "Proxmox: Show where the estate file is"
+      },
+      {
+        "id": "proxmox.alertAgentWorkspace",
+        "title": "Proxmox: Start alert agents in the focused workspace"
       }
     ],
     "hooks": [
@@ -296,6 +349,9 @@
     },
     {
       "kind": "automation:write"
+    },
+    {
+      "kind": "agent:launch"
     }
   ]
 }

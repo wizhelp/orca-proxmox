@@ -10,6 +10,7 @@ import { icon } from './icons'
 import { ask, CONFIRM_MS, connectionTarget, mayAct, pending } from './confirm'
 import { button, callout, chip, errorCallout, select } from './parts'
 import { connectSection } from './view-connect'
+import { alertAgentBody } from './view-alert-agent'
 
 const KIND_LABEL: Record<SourceKind, string> = { pdm: 'Proxmox Datacenter Manager', pve: 'Proxmox VE', pbs: 'Proxmox Backup Server' }
 const KIND_SHORT: Record<SourceKind, string> = { pdm: 'PDM', pve: 'PVE', pbs: 'PBS' }
@@ -498,6 +499,7 @@ export function settingsView(): HTMLElement {
       ),
       !list.length
     ),
+    fold('Alert agents', 'bot', alertAgentBody()),
     fold('Plugin options', 'grid', [
       h('p', { class: 'muted small' }, 'Changed in Orca: Settings → Plugins → Proxmox.'),
       s
