@@ -154,6 +154,10 @@
       {
         "id": "proxmox.importConnection",
         "title": "Proxmox: Import the connection file"
+      },
+      {
+        "id": "proxmox.adoptLegacySecret",
+        "title": "Proxmox: Use the token secret saved by an older version"
       }
     ],
     "statusBarItems": [

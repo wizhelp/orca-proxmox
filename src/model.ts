@@ -64,7 +64,20 @@ export function estateScope(connections: readonly Pick<ConnectionConfig, 'id' | 
 }
 
 /** A connection as the panel sees it: whether a secret is stored, never the secret. */
-export type ConnectionView = ConnectionConfig & { hasSecret: boolean; /** The pinned SSH host key's SHA-256 fingerprint, to show. */ sshFingerprint?: string }
+/**
+ * Why a stored token secret is not used: `legacy` (saved unsealed by the 0.1.0 pre-release, before
+ * secrets were bound to their connection), `no-key` (sealed, but the worker's key file is gone),
+ * `mismatch` (sealed for other settings: the connection was changed outside Settings).
+ */
+export type SecretIssue = 'legacy' | 'no-key' | 'mismatch'
+
+export type ConnectionView = ConnectionConfig & {
+  hasSecret: boolean
+  /** Set when a secret is stored but cannot be used, and why. */
+  secretIssue?: SecretIssue
+  /** The pinned SSH host key's SHA-256 fingerprint, to show. */
+  sshFingerprint?: string
+}
 
 export type ErrorKind =
   | 'not-configured'
@@ -87,6 +100,8 @@ export type SourceError = {
   /** The SHA-256 fingerprint the server presented, for TLS and pinning errors. */
   presentedFingerprint?: string
   status?: number
+  /** For `not-configured`: a secret is stored but cannot be used, and why. */
+  secretIssue?: SecretIssue
 }
 
 export type RemoteType = 'pve' | 'pbs'

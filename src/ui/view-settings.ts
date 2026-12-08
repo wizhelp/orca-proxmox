@@ -2,7 +2,7 @@
 // own URL, token and pin. A secret goes straight to the worker, which keeps it in Orca's encrypted
 // secrets; the panel never gets it back. The list is compact; a connection's form opens on Edit
 // (or Add) and closes on Save or Cancel; the rest (import file, help, options) unfolds on click.
-import type { ConnectionView, SourceKind } from '../model'
+import type { ConnectionView, SecretIssue, SourceKind } from '../model'
 import type { ConnectionInput } from '../protocol'
 import { actions, app, failure } from './app'
 import { h } from './dom'
@@ -133,6 +133,36 @@ async function run(kind: 'test' | 'save' | 'clear' | 'import' | 'dismiss', targe
   }
 }
 
+/** A stored secret that is not used, in the connection list: why, in a word or two. */
+const SECRET_CHIP: Record<SecretIssue, [string, string]> = {
+  legacy: ['secret from an older version', 'Saved by an older version of this plugin, before secrets were sealed to their connection: not used. Enter it again.'],
+  'no-key': ['secret cannot be opened', 'The worker’s key file is missing, so the stored secret cannot be opened. Enter it again.'],
+  mismatch: ['secret does not match', 'The connection was changed outside Settings, so its stored secret is not used. Enter it again.']
+}
+
+/** Under the secret field: why the stored one is not used. */
+const SECRET_HELP: Record<SecretIssue, string> = {
+  legacy: 'Saved by an older version and not used: enter it again.',
+  'no-key': 'The stored secret cannot be opened (its key file is missing): enter it again.',
+  mismatch: 'The stored secret does not match this connection: enter it again.'
+}
+
+/**
+ * Opens the form on the first connection whose secret is missing or not used, with the secret
+ * field focused (the estate's "Enter the secret"); else just Settings.
+ */
+export function editSecret(): void {
+  const c = connections().find((x) => !x.hasSecret)
+  if (c) {
+    app.confirm = null
+    fillForm(c.id)
+    app.formOpen = true
+    app.settingsMessage = null
+  }
+  actions.setTab('settings')
+  if (c) document.getElementById('set-secret')?.focus()
+}
+
 /** Puts a presented fingerprint into the form; the person still compares it and saves. */
 export function pinFingerprint(fingerprint: string): void {
   app.formOpen = true
@@ -185,7 +215,7 @@ function connectionRow(c: ConnectionView, open: boolean): HTMLElement {
     c.fingerprint ? chip('pinned', 'ok') : null,
     c.tunnel ? chip('via SSH', 'plain', 'link', `Through SSH to ${c.tunnel.user}@${c.tunnel.host}:${c.tunnel.port}${c.sshFingerprint ? `, host key ${c.sshFingerprint}` : ''}`) : null,
     c.enrichOnly ? chip('enrich only', 'plain', undefined, 'Adds VM disk use and more to the guests PDM shows; adds no hosts or guests of its own') : null,
-    c.hasSecret ? null : chip('no secret', 'warn'),
+    c.hasSecret ? null : c.secretIssue ? chip(SECRET_CHIP[c.secretIssue][0], 'warn', undefined, SECRET_CHIP[c.secretIssue][1]) : chip('no secret', 'warn'),
     open ? null : button('Edit', () => openForm(c.id), { icon: 'settings', variant: 'ghost', disabled: app.busy !== null })
   )
 }
@@ -350,9 +380,17 @@ function connectionForm(list: ConnectionView[]): HTMLElement {
     field(
       'set-secret',
       'API token secret',
-      hasSecret ? 'Stored. Leave empty to keep it.' : 'Kept in Orca’s encrypted secrets only.',
+      hasSecret ? 'Stored. Leave empty to keep it.' : current?.secretIssue ? SECRET_HELP[current.secretIssue] : 'Kept in Orca’s encrypted secrets only.',
       text('set-secret', f.secret ?? '', hasSecret ? '•••••••• (stored)' : 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx', (v) => edit({ secret: v }), 'password')
     ),
+    current?.secretIssue === 'legacy'
+      ? callout(
+          'warn',
+          'Your token secret was saved by an older version',
+          h('div', null, 'The 0.1.0 pre-release stored it before secrets were sealed to their connection, so for safety it is not reused automatically. Enter it once more and save.'),
+          h('div', { class: 'muted small' }, 'Or run “Proxmox: Use the token secret saved by an older version” from the command palette: it tests that secret against this server and keeps it only if the test passes.')
+        )
+      : null,
     field('set-fp', 'Certificate fingerprint (SHA-256)', 'Optional: for a self-signed certificate.', text('set-fp', f.fingerprint, 'AA:BB:CC:…', (v) => edit({ fingerprint: v }))),
     kind !== 'pdm' ? tunnelFields(kind) : null,
     kind === 'pve' ? enrichFields() : null,

@@ -29,8 +29,16 @@ token. Without a pin, Node's certificate and hostname checks apply.
   associated data). The connection settings live in plugin storage, which the panel can write;
   if they are changed other than through the worker's save, the secret no longer opens and the
   worker asks for it again instead of sending it anywhere. A secret stored by a version before
-  this binding is not migrated (its settings could have been changed meanwhile): it must be
-  entered once more.
+  this binding (the 0.1.0 pre-release, which kept it unsealed) is not migrated automatically, as
+  its settings could have been changed meanwhile: the panel says it was saved by an older version
+  (logged once, not on every refresh) and asks for it once more. The palette command **Proxmox:
+  Use the token secret saved by an older version** can keep it instead. Only a person can run it
+  (the panel has no request for it), and only for exactly one connection without a revision that
+  has the pre-release's fields and nothing else (no tunnel, name or enrichment). The secret must
+  first pass the same connection test as an import, against that connection's pinned or verified
+  TLS. It is then saved as Settings saves one: sealed, bound and with the unsealed entry deleted,
+  unless the connection changed during the test. The panel could always read that unsealed value,
+  so keeping it exposes nothing new.
 - **Several connections** (one PDM, PVE clusters and hosts, PBS servers) each have their own id,
   revision, sealed secret and keyring entry, bound as above to that connection's endpoint; each
   server is only ever sent its own token, in its own header form (`PDMAPIToken`, `PVEAPIToken`,

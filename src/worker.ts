@@ -15,6 +15,7 @@ import {
   type EstateResponse,
   type EstateSnapshot,
   type PluginSettings,
+  type SecretIssue,
   type SourceError,
   type SourceKind,
   type SshTunnel
@@ -73,6 +74,54 @@ const binding = (c: ConnectionConfig): Binding => {
   return { id: c.id, revision: c.revision, kind: c.kind, baseUrl: c.baseUrl, tokenId: c.tokenId, fingerprint: c.fingerprint, ...(route ? { route } : {}) }
 }
 const TOKEN_ID = /^[^\s@!]+@[^\s@!]+![A-Za-z0-9][A-Za-z0-9._-]*$/
+
+/** The palette command that adopts a secret the 0.1.0 pre-release stored unsealed (see adoptLegacySecret). */
+export const ADOPT_COMMAND = 'proxmox.adoptLegacySecret'
+export const ADOPT_TITLE = 'Proxmox: Use the token secret saved by an older version'
+/** Every field a connection saved by the 0.1.0 pre-release had: no revision, tunnel, name or enrichment. */
+const LEGACY_FIELDS = new Set(['id', 'kind', 'baseUrl', 'tokenId', 'fingerprint'])
+
+/** What the estate (or a connection test) says when a connection has no usable secret, and why. */
+export function secretError(issue: SecretIssue | undefined, many = false): SourceError {
+  const these = many ? 'these connections' : 'this connection'
+  switch (issue) {
+    case 'legacy':
+      return {
+        kind: 'not-configured',
+        secretIssue: 'legacy',
+        message: `Your token ${many ? 'secrets were' : 'secret was'} saved by an older version of this plugin; enter it again.`,
+        hint: `Since 0.1.0 a token secret is sealed to the connection it was entered for, and one saved by the pre-release before that is not reused automatically. Enter it in Settings, or run “${ADOPT_TITLE}” from the command palette: it tests that secret against the server before keeping it.`
+      }
+    case 'no-key':
+      return {
+        kind: 'not-configured',
+        secretIssue: 'no-key',
+        message: `The key that opens the stored token secret of ${these} is missing; enter the secret again.`,
+        hint: `The worker's key file (${keyFile()}) was deleted or cannot be read. Enter the token secret in Settings.`
+      }
+    case 'mismatch':
+      return {
+        kind: 'not-configured',
+        secretIssue: 'mismatch',
+        message: `The stored token secret does not match ${these}: its settings were changed outside Settings.`,
+        hint: 'For safety it is not used. Enter the token secret again in Settings.'
+      }
+    default:
+      return { kind: 'not-configured', message: `No token secret is stored for ${these}.`, hint: 'Open Settings in this panel and enter the token secret.' }
+  }
+}
+
+/** The one log line per connection and issue (see secretState). */
+function secretIssueLine(issue: SecretIssue, c: ConnectionConfig): string {
+  switch (issue) {
+    case 'legacy':
+      return `The token secret for ${c.baseUrl} was saved by an older version (the 0.1.0 pre-release) and is not used: enter it again in Settings, or run “${ADOPT_TITLE}”.`
+    case 'no-key':
+      return `The token secret for ${c.baseUrl} cannot be opened: the worker's key file is missing (${keyFile()}). Enter it again in Settings.`
+    case 'mismatch':
+      return `The stored token secret for ${c.baseUrl} does not match the saved connection (changed outside Settings, or sealed with another key); enter it again in Settings.`
+  }
+}
 
 let transport: Transport = nodeTransport
 let probe: ((url: URL, connectTo?: ConnectTo) => Promise<string | null>) | undefined
@@ -294,19 +343,35 @@ export default function activate(orca: OrcaWorkerApi): void {
   const maskKnown = (text: string) => [...knownSecrets].reduce((out, secret) => (secret.length >= 4 ? out.split(secret).join('[redacted]') : out), text)
   const sealer = () => (vault ??= fileVault())
 
-  async function readSecret(connection: ConnectionConfig): Promise<string | null> {
-    const stored = await orca.secrets.get(secretKey(connection))
-    if (!stored) return null
+  /** Secret issues already logged (keyring entry and issue): each once per worker, not per refresh or config.get. */
+  const loggedIssues = new Set<string>()
+
+  /** The secret stored for `connection`; else why there is none to use (no issue: nothing stored). */
+  async function secretState(connection: ConnectionConfig): Promise<{ secret: string } | { issue?: SecretIssue }> {
+    const key = secretKey(connection)
+    const stored = await orca.secrets.get(key)
+    if (!stored) return {}
     // Opens only for exactly the settings it was sealed with: settings rewritten in storage (the
     // panel can write it) leave the secret unusable instead of sending it elsewhere. A value
     // stored before this binding is never trusted, as its settings may have been changed since.
-    const secret = await sealer().open(stored, binding(connection))
-    if (secret === null) {
-      log('The stored token secret does not match the saved connection (or its key file is missing, or it was stored by an older version); enter it again in Settings.')
-      return null
+    const opened = await sealer().inspect(stored, binding(connection))
+    if ('secret' in opened) {
+      knownSecrets.add(opened.secret)
+      return { secret: opened.secret }
     }
-    knownSecrets.add(secret)
-    return secret
+    // Only the 0.1.0 pre-release stored a secret as is, and only under a key without a revision:
+    // an unsealed value anywhere else was not written by this plugin.
+    const issue: SecretIssue = opened.problem === 'unsealed' ? (connection.revision ? 'mismatch' : 'legacy') : opened.problem
+    if (!loggedIssues.has(`${key} ${issue}`)) {
+      loggedIssues.add(`${key} ${issue}`)
+      log(secretIssueLine(issue, connection))
+    }
+    return { issue }
+  }
+
+  async function readSecret(connection: ConnectionConfig): Promise<string | null> {
+    const state = await secretState(connection)
+    return 'secret' in state ? state.secret : null
   }
 
   /** Every saved connection: PDM and PVE or PBS servers reached directly. */
@@ -411,7 +476,9 @@ export default function activate(orca: OrcaWorkerApi): void {
   async function view(connection: ConnectionConfig | null): Promise<ConnectionView | null> {
     if (!connection) return null
     const ssh = connection.tunnel?.hostKey ? hostKeyFingerprint(connection.tunnel.hostKey) : null
-    return { ...connection, hasSecret: (await readSecret(connection)) !== null, ...(ssh ? { sshFingerprint: ssh } : {}) }
+    const state = await secretState(connection)
+    const issue = 'issue' in state ? state.issue : undefined
+    return { ...connection, hasSecret: 'secret' in state, ...(issue ? { secretIssue: issue } : {}), ...(ssh ? { sshFingerprint: ssh } : {}) }
   }
 
   async function configAnswer(): Promise<ConfigAnswer> {
@@ -682,6 +749,80 @@ export default function activate(orca: OrcaWorkerApi): void {
     const found = await importConnection('panel')
     return { ...(await configAnswer()), found }
   })
+  /**
+   * Adopts the secret the 0.1.0 pre-release stored unsealed, when it is safe to. Only from the
+   * command palette: the panel has no request for it, so panel code (which shares storage and
+   * secrets) cannot start it. Accepted only when exactly one saved connection has no revision,
+   * has the pre-release's fields and nothing else, validates unchanged, and its entry is unsealed.
+   * The secret then has to pass the same connection test as an import (pinned or verified TLS,
+   * token accepted) against exactly that record, and is saved as Settings saves one (a new
+   * revision, sealed and bound, the unsealed entry retired), only if nothing changed meanwhile.
+   */
+  async function adoptLegacySecret(): Promise<string> {
+    const epoch = configEpoch
+    const legacy = (await loadConnections()).filter((c) => !c.revision)
+    if (!legacy.length) return 'No connection was saved by an older version; nothing to adopt.'
+    if (legacy.length > 1) return 'More than one connection was saved without a revision, which no version of this plugin does; enter their token secrets in Settings instead.'
+    const old = legacy[0]
+    const where = typeof old.baseUrl === 'string' ? old.baseUrl : 'the connection'
+    const refuse = (why: string) => {
+      log(`Did not adopt the token secret saved by an older version for ${where}: ${why}`)
+      return scrubLine(`Did not adopt the token secret saved by an older version for ${where}: ${why} Nothing was changed; enter the secret in Settings.`, knownSecrets, 600)
+    }
+    const extra = Object.keys(old).filter((k) => !LEGACY_FIELDS.has(k))
+    if (extra.length) return refuse(`the connection has fields the older version never saved (${extra.join(', ')}).`)
+    let checked: ConnectionConfig
+    try {
+      checked = validate({ kind: old.kind, baseUrl: old.baseUrl, tokenId: old.tokenId, fingerprint: old.fingerprint }, old.id)
+    } catch (error) {
+      return refuse(`the connection is not valid (${error instanceof Error ? error.message : 'invalid'}).`)
+    }
+    if (checked.kind !== old.kind || checked.baseUrl !== old.baseUrl || checked.tokenId !== old.tokenId || checked.fingerprint !== old.fingerprint) {
+      return refuse('the connection is not in the form this plugin saves.')
+    }
+    const state = await secretState(old)
+    if ('secret' in state) return `The token secret for ${where} is already in use; nothing to adopt.`
+    if (state.issue !== 'legacy') return refuse(state.issue ? 'its stored secret was not saved by an older version.' : 'no token secret is stored for it.')
+    const stored = (await orca.secrets.get(secretKey(old))) ?? ''
+    let secret: string | undefined
+    try {
+      secret = cleanSecret(stored)
+    } catch {
+      secret = undefined
+    }
+    if (!secret) return refuse('the stored value is not a token secret.')
+    knownSecrets.add(secret)
+    let access: AccessCheck
+    try {
+      access = await checkWith(checked, secret, {}, (client) => createSource(checked.kind, client, checked).checkAccess())
+    } catch (error) {
+      const info = toSourceError(error)
+      return refuse(`it did not pass the connection test (${info.kind}: ${info.message}).`)
+    }
+    return withConfigLock(async () => {
+      // Exactly the record and entry that were tested, or nothing.
+      const now = (await loadConnections()).find((c) => c.id === old.id)
+      const same =
+        epoch === configEpoch &&
+        !!now &&
+        Object.keys(now).every((k) => LEGACY_FIELDS.has(k)) &&
+        now.kind === old.kind && now.baseUrl === old.baseUrl && now.tokenId === old.tokenId && now.fingerprint === old.fingerprint &&
+        (await orca.secrets.get(secretKey(old))) === stored
+      if (!same) return refuse('the connection changed while its secret was tested.')
+      configEpoch += 1
+      const saved = await saveConnection({ id: old.id, kind: old.kind, baseUrl: old.baseUrl, tokenId: old.tokenId, fingerprint: old.fingerprint, secret })
+      await orca.storage.set(IMPORT_STATUS_KEY, null).catch(() => undefined)
+      const text = `Adopted the token secret saved by an older version for ${saved.baseUrl} as ${saved.tokenId} (connection test: ${KINDS[saved.kind]} ${scrubLine(access.version, knownSecrets, 40)}, ${access.remotes} ${access.unit ?? 'remotes'} visible).`
+      log(text)
+      if (orca.host.has('notifications.show')) {
+        await orca.host.call('notifications.show', { title: 'Proxmox: token secret adopted', body: scrubLine(text, knownSecrets, 300) }).catch(() => undefined)
+      }
+      return scrubLine(text, knownSecrets, 400)
+    })
+  }
+
+  orca.commands.register(ADOPT_COMMAND, () => adoptLegacySecret())
+
   orca.commands.register('proxmox.importConnection', async () => {
     if (!(await importConnection('command'))) return `No import file at ${importPath ?? importFile()}.`
     const status = (await orca.storage.get(IMPORT_STATUS_KEY)) as unknown as ImportStatus | null
@@ -826,18 +967,23 @@ export default function activate(orca: OrcaWorkerApi): void {
    */
   async function readEstateOf(list: ConnectionConfig[], settings: PluginSettings, force: boolean | undefined, started: number): Promise<EstateResponse> {
     const refreshSeconds = settings.refreshSeconds
-    const noSecret: SourceError = { kind: 'not-configured', message: 'No token secret is stored for this connection.', hint: 'Open Settings in this panel and enter the token secret.' }
     const parts: Part[] = []
+    const issues: (SecretIssue | undefined)[] = []
     const failed: FailedPart[] = []
     // Only the current configuration's tunnels run: a changed or removed connection's is stopped.
     // Only a refresh of the current configuration decides; an older one changes nothing (switched() retains).
     if (!stopped && started === generation && (tunnelManager || list.some((c) => c.tunnel))) tunnels().retain(new Set(list.filter((c) => c.tunnel).map(connectionScope)))
     for (const c of list) {
-      const secret = await readSecret(c)
-      if (secret) parts.push({ connection: c, source: createSource(c.kind, clientFor(c, secret), c) })
-      else failed.push({ connection: c, reason: noSecret.message })
+      const state = await secretState(c)
+      if ('secret' in state) {
+        parts.push({ connection: c, source: createSource(c.kind, clientFor(c, state.secret), c) })
+      } else {
+        issues.push(state.issue)
+        failed.push({ connection: c, reason: secretError(state.issue).message })
+      }
     }
-    if (!parts.length) return { state: 'error', refreshSeconds, error: list.length > 1 ? { ...noSecret, message: 'No token secret is stored for these connections.' } : noSecret }
+    // The reason is named when every connection shares it; else the general one.
+    if (!parts.length) return toJson<EstateResponse>({ state: 'error', refreshSeconds, error: secretError(issues.every((i) => i === issues[0]) ? issues[0] : undefined, list.length > 1) })
     // An enrich-only connection alone adds to nothing: it still goes through the composite, which says so.
     const single = list.length === 1 && !list[0].enrichOnly
     const connection: ConnectionConfig = single ? list[0] : { id: estateScope(list), kind: parts[0].source.kind, baseUrl: linksKey(list), tokenId: '', fingerprint: '' }
