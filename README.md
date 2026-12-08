@@ -137,6 +137,8 @@ notifications, and a worker that runs on your machine) and prints the command to
 (`orca plugin install ./orca-proxmox`). Then open the **Proxmox** panel in the right sidebar and
 follow [Setup](#setup).
 
+What changed in each release, and what to do when upgrading, is in [CHANGELOG.md](CHANGELOG.md).
+
 ## Features
 
 - **Hosts**: a card per PVE node and PBS server with **sparklines of the last hour** for CPU,
