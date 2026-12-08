@@ -341,7 +341,12 @@ test('the file outcome is kept whole, apart from a long, capped reason', async (
 
 test('the documented Windows PowerShell steps write a file the plugin imports', async () => {
   if (!ON_WINDOWS) return
-  const { execFile } = await import('node:child_process')
+  const { execFile: run } = await import('node:child_process')
+  // Windows PowerShell 5.1 started from PowerShell 7 (GitHub's Windows shell, or a developer's)
+  // inherits 7's PSModulePath and cannot load its own modules (Get-Acl: CouldNotAutoloadMatchingModule).
+  // Without the variable it uses its defaults, as when the person runs the guide in their own window.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toLowerCase() !== 'psmodulepath'))
+  const execFile = (file: string, args: string[], done: (e: Error | null, out: string, err: string) => void) => run(file, args, { env }, done)
   const ps = (script: string) =>
     new Promise<void>((resolve, reject) => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], (e, _o, err) => (e ? reject(new Error(String(err))) : resolve())))
   // Exactly the guide's block, with its placeholders filled in.
