@@ -71,7 +71,9 @@ test('starts unconfigured', async () => {
     alertBackupStale: true,
     alertDiskFull: true,
     alertConnectionDown: true,
-    alertBackOnline: true
+    alertBackOnline: true,
+    alertCertExpiring: true,
+    alertQuorumLost: true
   })
   assert.deepEqual(worker.refusals, [])
 })

@@ -5,6 +5,7 @@
 import type { ConnectionConfig, Datastore, Guest, Host, Metrics, Remote, SourceKind, Task } from '../model'
 import type { ProxmoxClient } from './client'
 import type { BackupRecord } from './backups'
+import type { Gate, HealthScan } from './health'
 import { PdmSource } from './pdm'
 import { PbsSource, PveSource } from './direct'
 
@@ -80,6 +81,11 @@ export interface EstateSource {
    * remembered per such scope.
    */
   agentScope?(guest: Guest): string
+  /**
+   * Certificates, subscriptions, quorum and datastore job runs, on the slow cadence, every call
+   * through `gate` (which stops asking what was refused); absent on sources that offer none.
+   */
+  fetchHealth?(inventory: Inventory, gate: Gate, signal?: AbortSignal): Promise<HealthScan>
   /** Pending package updates per host key, where PDM has checked. */
   fetchUpdates(inventory: Inventory, signal?: AbortSignal): Promise<{ hosts: Record<string, number>; warnings: string[] }>
 }

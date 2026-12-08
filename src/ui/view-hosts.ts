@@ -8,12 +8,13 @@ import { lastValue, meter, sparkline, stackBar } from './charts'
 import { cx, h } from './dom'
 import { grip, icon } from './icons'
 import { BACKUP_LABEL, BACKUP_TONE, guestKind, guestName, hostLabel, orcaKindLabel, statusTone } from './logic'
-import { button, callout, chip, dot, emptyState, guestDetails, segmented, select } from './parts'
+import { button, callout, chip, dot, emptyState, guestDetails, segmented, select, unreadableNote } from './parts'
 import { makeSortable, recentlyDragged } from './sortable'
 import { hostActions } from './actions'
 import { warningsBlock } from './view-insights'
 import { ask, CONFIRM_MS, mayAct, orderTarget, pending } from './confirm'
 import { versionDrift } from '../features/insights'
+import { certDate, certLevel, certText, quorumLost, subscriptionText, subscriptionTone, unreadableLines } from '../features/health'
 
 function saveLevel(keys: string[]): void {
   actions.saveOrder(withLevel(app.order, keys))
@@ -94,9 +95,29 @@ function hostCard(snap: EstateSnapshot, host: Host, places: Map<string, OrcaPres
   )
 }
 
-/** Pending updates and version drift. */
-function hostBadges(snap: EstateSnapshot, host: Host): HTMLElement[] {
+/** Certificate expiry, subscription and the cluster's quorum. */
+function healthBadges(snap: EstateSnapshot, host: Host, now: number): HTMLElement[] {
   const out: HTMLElement[] = []
+  if (host.cert) {
+    const level = certLevel(host.cert, now)
+    const text = certText(host.cert, now)
+    out.push(chip(level === 'ok' ? `cert ${text.replace('expires in ', '')}` : `cert ${text}`, level === 'ok' ? 'plain' : level, 'lock', `The API's TLS certificate ${text} (valid until ${certDate(host.cert)})`))
+  }
+  if (host.subscription) {
+    const sub = host.subscription
+    out.push(chip(subscriptionText(sub), subscriptionTone(sub), 'tag', sub.nextDue ? `Next due ${sub.nextDue}` : undefined))
+  }
+  const remote = snap.remotes.find((r) => r.id === host.remote)
+  if (host.remoteType === 'pve' && remote?.quorum) {
+    const nodes = remote.quorum.nodes ? `${remote.quorum.nodes} nodes` : 'cluster'
+    out.push(remote.quorum.quorate ? chip('quorate', 'plain', 'link', `${remote.id}: ${nodes}, quorate`) : chip('no quorum', 'bad', 'alert', `${remote.id}: ${nodes}, no quorum`))
+  }
+  return out
+}
+
+/** Pending updates and version drift; certificate, subscription and quorum. */
+function hostBadges(snap: EstateSnapshot, host: Host): HTMLElement[] {
+  const out: HTMLElement[] = healthBadges(snap, host, Date.now())
   if (host.pendingUpdates) out.push(chip(`${host.pendingUpdates} update${host.pendingUpdates > 1 ? 's' : ''}`, 'warn', 'update', 'Pending package updates, as PDM last checked'))
   const drift = versionDrift(snap.hosts).find((d) => d.host.key === host.key)
   if (drift) out.push(chip(`behind ${drift.newest}`, 'warn', 'update', `${host.node} runs ${drift.version}; the newest in this estate is ${drift.newest}`))
@@ -299,7 +320,8 @@ function treeView(snap: EstateSnapshot): HTMLElement {
           iconName: remote.type === 'pbs' ? 'archive' : 'cloud',
           label: remote.id,
           desc: remote.online ? `${remote.type.toUpperCase()} · ${nodes.length} node${nodes.length === 1 ? '' : 's'}` : `unreachable: ${remote.error ?? ''}`,
-          tone: remote.online ? 'ok' : 'bad',
+          tone: remote.online ? (remote.quorum?.quorate === false ? 'bad' : 'ok') : 'bad',
+          chips: remote.quorum ? [remote.quorum.quorate ? chip('quorate', 'plain', 'link') : chip('no quorum', 'bad', 'alert')] : undefined,
           sortable: true,
           expandable: nodes.length > 0,
           expanded: rOpen,
@@ -342,11 +364,14 @@ function confirmReset(): () => void {
 export function hostsView(snap: EstateSnapshot): HTMLElement {
   const down = snap.remotes.filter((r) => !r.online)
   const offline = snap.hosts.filter((x) => x.node && !x.online)
+  const noQuorum = quorumLost(snap)
   const layout = app.hostsLayout
+  const unreadable = unreadableLines(snap).filter((l) => !l.startsWith('Verification'))
   return h(
     'div',
     { class: 'view stack' },
     down.length ? callout('bad', `${down.length} remote${down.length > 1 ? 's' : ''} unreachable`, down.map((r) => r.id).join(', ')) : null,
+    noQuorum.length ? callout('bad', `${noQuorum.length === 1 ? 'A cluster has' : `${noQuorum.length} clusters have`} no quorum`, `${noQuorum.join(', ')}: guests keep running, but starting, migrating and changing them is refused until enough nodes are back.`) : null,
     offline.length ? callout('warn', `${offline.length} node${offline.length > 1 ? 's' : ''} offline`, offline.map((x) => `${x.remote}/${x.node}`).join(', ')) : null,
     h(
       'div',
@@ -392,6 +417,7 @@ export function hostsView(snap: EstateSnapshot): HTMLElement {
       ? 'Guests are sorted; choose “my order” to drag them. Remotes and nodes still drag.'
       : 'Drag to reorder, within the same level only. Alt+↑/↓ moves the focused item.'),
     warningsBlock(snap),
+    unreadableNote(unreadable, snap.healthAt),
     snap.hosts.length === 0
       ? snap.remotes.length === 0
         ? emptyState('database', 'No remotes', 'PDM lists no remotes for this token: none are added in PDM yet, or the token may not see them (it needs the Auditor role on /resource).')

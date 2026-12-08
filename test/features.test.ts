@@ -219,7 +219,7 @@ test('tags filter guests; the tasks view filters problems and backups; console l
   assert.deepEqual(allTags(snap.guests), ['appliance', 'automation', 'infra', 'network', 'pdm', 'prod', 'web'])
   assert.deepEqual(filterGuests(snap.guests, { ...NO_FILTER, tag: 'automation' }).map((g) => g.key), ['pve-a/430', 'pve-a/431'])
   assert.deepEqual(filterGuests(snap.guests, { ...NO_FILTER, search: 'upgrades' }).map((g) => g.key), ['pve-a/320'], 'search covers notes')
-  assert.equal(filterTasks(snap.tasks!, 'failures').length, 3)
+  assert.equal(filterTasks(snap.tasks!, 'failures').length, 4, 'a verification with warnings counts too')
   assert.equal(filterTasks(snap.tasks!, 'backups').length, 4)
   const g = snap.guests.find((x) => x.key === 'pve-a/431')!
   assert.equal(consoleLink(snap, g), 'https://203.0.113.1:8006/?console=lxc&xtermjs=1&vmid=431&vmname=ct-pve-a-431&node=pve-a&resize=off&cmd=')

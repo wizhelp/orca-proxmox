@@ -146,6 +146,20 @@
         "default": true
       },
       {
+        "key": "alertCertExpiring",
+        "title": "Alert: certificate expiring",
+        "description": "Notify when the TLS certificate of a PVE node or PBS expires within 7 days (read on the backup scan interval).",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "alertQuorumLost",
+        "title": "Alert: cluster quorum lost",
+        "description": "Notify when a PVE cluster loses quorum (two refreshes in a row).",
+        "type": "boolean",
+        "default": true
+      },
+      {
         "key": "commandGuard",
         "title": "Command guard: stop destructive Proxmox commands",
         "description": "Refuse a shell command an AI agent in Orca is about to run when it would destroy or disrupt a Proxmox node or guest (qm destroy, zfs destroy, rm -rf /etc/pve, a node reboot, an API DELETE, …), and the agent runs on a node or guest the plugin knows (see Show where Orca runs) or the command goes to one (ssh, pvesh, curl). Claude Code waits for the answer and is stopped; other agents only report their commands, so they are logged and notified but not stopped. A guard against mistakes, not a sandbox: Proxmox permissions stay the real limit. Every block is logged and notified.",

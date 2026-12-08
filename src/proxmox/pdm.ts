@@ -7,12 +7,17 @@
 //   /remotes/remote/{r}/version                    PBS version
 //   /pbs/remotes/{r}/datastore/{ds}/namespaces     namespaces to scan
 //   /pbs/remotes/{r}/datastore/{ds}/snapshots?ns=  snapshots (backup-type, backup-id, backup-time)
+//   /pve/remotes/{r}/cluster-status                quorum (slow cadence)
+//   /resources/subscription                        every remote node's subscription (slow cadence)
+// PDM passes on no certificate info and no PBS job status: certificate expiry comes from direct or
+// enrich-only connections, datastore jobs from the task list.
 // All of them need only read privileges: the PDM `Auditor` role on `/resource` (or per remote).
 import type { Datastore, Guest, Host, Metrics, Remote, RemoteType, Storage, Task } from '../model'
 import { ApiError, mapLimit, type ProxmoxClient, type Query } from './client'
 import type { BackupRecord } from './backups'
 import { safeIp, safeTarget } from '../features/targets'
 import type { AccessCheck, BackupScan, EstateSource, Inventory, MetricsScan, NetworkScan } from './source'
+import { emptyHealth, parseQuorum, pdmSubscriptions, type Gate, type HealthScan } from './health'
 
 // ---- PDM wire types (kebab-case as serialized) ----
 
@@ -409,6 +414,35 @@ export class PdmSource implements EstateSource {
   /** PDM proxies PVE's guest-agent call when it supports it; else it answers 404 and the plugin stops asking. */
   readGuestFs(guest: Guest, signal?: AbortSignal): Promise<unknown> {
     return this.client.get<unknown>(`/pve/remotes/${seg(guest.remote)}/qemu/${guest.vmid}/agent/get-fsinfo`, {}, signal)
+  }
+
+  /**
+   * Quorum per PVE remote and every node's subscription. PDM has no certificate call for its
+   * remotes, so certificates are marked as not offered here without asking.
+   */
+  async fetchHealth(inventory: Inventory, gate: Gate, signal?: AbortSignal): Promise<HealthScan> {
+    const scan = emptyHealth()
+    const online = new Set(inventory.remotes.filter((r) => r.online).map((r) => r.id))
+    const hosts = inventory.hosts.filter((h) => h.online && h.node && online.has(h.remote))
+    const clusters = inventory.remotes.filter((r) => r.online && r.type === 'pve')
+    const [subs] = await Promise.all([
+      gate.ask('subscription', 'subscription', 'Subscriptions through PDM', async () => pdmSubscriptions(await this.client.get<unknown>('/resources/subscription', {}, signal))),
+      mapLimit(clusters, PARALLEL, async (remote) => {
+        const quorum = await gate.ask(`${remote.id}|quorum`, 'quorum', `Cluster status of ${remote.id}`, async () => parseQuorum(await this.client.get<unknown>(`/pve/remotes/${seg(remote.id)}/cluster-status`, {}, signal)))
+        if (quorum) scan.remotes[remote.id] = { quorum }
+      })
+    ])
+    for (const host of hosts) {
+      const entry: HealthScan['hosts'][string] = { cert: { unreadable: 'unsupported' } }
+      if (subs && 'unreadable' in subs) entry.subscription = subs
+      else if (subs) {
+        // A PBS names its node `localhost`; the panel names it after the remote.
+        const own = subs.value[host.key] ?? subs.value[`${host.remote}/${host.node}`] ?? (host.remoteType === 'pbs' ? subs.value[`${host.remote}/localhost`] : undefined)
+        if (own) entry.subscription = { value: own }
+      }
+      scan.hosts[host.key] = entry
+    }
+    return scan
   }
 
   async fetchUpdates(inventory: Inventory, signal?: AbortSignal): Promise<{ hosts: Record<string, number>; warnings: string[] }> {

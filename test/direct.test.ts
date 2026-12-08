@@ -27,7 +27,7 @@ test('a PVE cluster reached directly: nodes, guests, storages, history, tasks, u
   const { source, transport } = sourceOf(pve, pveRoutes(NOW))
   assert.deepEqual(await source.checkAccess(), { version: '9.1.2', remotes: 2, unit: 'nodes' })
   const inv = await source.fetchInventory({ maxAgeSeconds: 30 })
-  assert.deepEqual(inv.remotes, [{ id: 'lab', type: 'pve', online: true, webUrl: 'https://pve.example.test:8006', direct: true }])
+  assert.deepEqual(inv.remotes, [{ id: 'lab', type: 'pve', online: true, webUrl: 'https://pve.example.test:8006', direct: true, quorum: { quorate: true, nodes: 2 } }])
   assert.deepEqual(inv.hosts.map((h) => [h.key, h.version, h.online]), [['lab/pve-x1', '9.1.2', true], ['lab/pve-x2', '9.1.1', true]])
   assert.deepEqual(inv.guests.map((g) => [g.key, g.type, g.status]), [['lab/501', 'qemu', 'running'], ['lab/502', 'qemu', 'running'], ['lab/503', 'lxc', 'running'], ['lab/504', 'qemu', 'stopped']])
   assert.deepEqual(inv.guests[0].tags, ['prod', 'web'])

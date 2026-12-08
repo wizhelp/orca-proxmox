@@ -3,6 +3,7 @@ import type { EstateSnapshot, Guest, Host, Task } from '../model'
 import { guestAddress, hostAddress } from './links'
 import { isIpv6 } from './targets'
 import { diskWarnings } from './capacity'
+import { certDays, expiringCerts, JOB_NAME, JOB_STATE, quorumLost, subscriptionText } from './health'
 
 // ---- versions ----
 
@@ -88,10 +89,15 @@ export function statusLine(snap: EstateSnapshot | null, error?: string): StatusL
   if (failed) issues.push(`${failed} failed task${failed > 1 ? 's' : ''}`)
   const disks = diskWarnings(snap).length
   if (disks) issues.push(`${disks} disk${disks > 1 ? 's' : ''} filling`)
+  const certs = expiringCerts(snap, snap.fetchedAt).length
+  if (certs) issues.push(`${certs} certificate${certs > 1 ? 's' : ''} expiring`)
+  // No quorum is the most urgent of these: first.
+  const noQuorum = quorumLost(snap)
+  if (noQuorum.length) issues.unshift(`${noQuorum.join(', ')} without quorum`)
   const down = snap.remotes.length - up
   const text = [`● ${up}/${snap.remotes.length}`, ...issues.slice(0, 1)].join(' · ')
   const tooltip = [`${up} of ${snap.remotes.length} remotes up`, ...issues].join('\n')
-  return { text, tooltip, tone: down ? 'danger' : issues.length ? 'warning' : 'success' }
+  return { text, tooltip, tone: down || noQuorum.length ? 'danger' : issues.length ? 'warning' : 'success' }
 }
 
 // ---- Markdown summary ----
@@ -218,6 +224,17 @@ export function estateMarkdown(snap: EstateSnapshot, opts: { mode?: ExportMode; 
   // Only which remotes are down: their error text is the server's, so it stays out.
   const down = snap.remotes.filter((r) => !r.online)
   if (down.length) lines.push('', `Unreachable remotes: ${down.map((r) => remote(r.id)).join(', ')}.`)
+  // Certificates, subscriptions and quorum: generated words only, never a server's text.
+  const certHosts = snap.hosts.filter((h) => h.node && (h.cert || h.subscription))
+  const clusters = snap.remotes.filter((r) => r.quorum)
+  if (certHosts.length || clusters.length) {
+    lines.push('', '## Certificates, subscriptions and quorum', '')
+    for (const r of clusters) lines.push(`- Cluster ${remote(r.id)}: ${r.quorum!.quorate ? 'quorate' : 'NO QUORUM'}${r.quorum!.nodes ? ` (${r.quorum!.nodes} nodes)` : ''}.`)
+    for (const h of certHosts) {
+      const cert = h.cert ? (h.cert.notAfter <= now ? 'certificate expired' : `certificate expires in ${certDays(h.cert, now)} days`) : 'certificate not read'
+      lines.push(`- ${node(h.remote, h.node)} (${remote(h.remote)}): ${cert}; ${h.subscription ? subscriptionText(h.subscription) : 'subscription not read'}.`)
+    }
+  }
   lines.push('', '## Guests', '', `| Guest | VMID | Kind | Host | Status | Disk | Tags | Last backup${full ? ' | Address' : ''} |`, `|---|---|---|---|---|---|---|---${full ? '|---' : ''}|`)
   for (const g of [...snap.guests].sort((a, b) => a.remote.localeCompare(b.remote) || a.vmid - b.vmid)) {
     const backup = g.template ? 'template' : g.lastBackup ? `${g.backupState}, ${Math.round((now - g.lastBackup) / 3_600_000)} h ago` : g.backupState
@@ -227,7 +244,10 @@ export function estateMarkdown(snap: EstateSnapshot, opts: { mode?: ExportMode; 
     )
   }
   lines.push('', '## Backups', '')
-  for (const d of snap.datastores) lines.push(`- Datastore ${anon ? alias('datastore', d.key) : text(d.name)} on ${remote(d.remote)}: ${pct(d.usage)} used (${fmtBytes(d.used)} of ${fmtBytes(d.total)}).`)
+  for (const d of snap.datastores) {
+    const runs = (['verify', 'gc', 'prune'] as const).filter((j) => d.jobs?.[j]).map((j) => `${JOB_NAME[j].toLowerCase()} ${JOB_STATE[d.jobs![j]!.state]} ${Math.max(0, Math.round((now - d.jobs![j]!.at) / 3_600_000))} h ago`)
+    lines.push(`- Datastore ${anon ? alias('datastore', d.key) : text(d.name)} on ${remote(d.remote)}: ${pct(d.usage)} used (${fmtBytes(d.used)} of ${fmtBytes(d.total)})${runs.length ? `; last ${runs.join(', ')}` : ''}.`)
+  }
   lines.push(`- ${snap.backups.missing} guest(s) without a backup in the last ${snap.backups.staleHours} h.`)
   if (snap.backups.incomplete) lines.push('- Not every datastore could be read, so some guests have an unknown backup state.')
   const warnings = diskWarnings(snap)

@@ -208,3 +208,15 @@ export function guestDetails(guest: Guest, snap: EstateSnapshot, presence: OrcaP
 }
 
 export { meter }
+
+/** What could not be read (certificates, subscriptions, quorum), said once for the whole estate. */
+export function unreadableNote(lines: string[], healthAt: number | undefined): HTMLElement | null {
+  if (!lines.length) return null
+  return h(
+    'details',
+    { class: 'fold muted small' },
+    h('summary', null, icon('lock', 12), ` ${lines.length === 1 ? lines[0] : `${lines.length} kinds of status are not shown`}`),
+    lines.length > 1 ? h('ul', null, lines.map((l) => h('li', null, l))) : null,
+    h('p', null, `Asked again after 6 hours${healthAt ? `; last read ${ago(healthAt, Date.now())}` : ''}.`)
+  )
+}
