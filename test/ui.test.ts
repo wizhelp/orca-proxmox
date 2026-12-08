@@ -69,10 +69,10 @@ test('guest filters, sorts and labels', async () => {
   const by = (f: Partial<typeof NO_FILTER>) => filterGuests(snap.guests, { ...NO_FILTER, ...f }).map((g) => g.key)
   assert.equal(by({}).length, 19)
   assert.deepEqual(by({ search: '10.0.10.30' }), ['pve-a/320'], 'search covers addresses')
-  assert.deepEqual(by({ place: 'pve-lab' }), ['pve-lab/410', 'pve-lab/411'])
+  assert.deepEqual(by({ place: 'pve-c' }), ['pve-c/410', 'pve-c/411'])
   assert.deepEqual(by({ needsBackup: true }), ['pve-a/320'])
   assert.equal(by({ type: 'lxc' }).length, 6)
-  assert.deepEqual(by({ status: 'stopped' }), ['pve-backup/9100'])
+  assert.deepEqual(by({ status: 'stopped' }), ['pve-store/9100'])
 
   const byCpu = sortGuests(snap.guests, { column: 'cpu', direction: 'desc' })
   assert.ok(byCpu[0].cpu >= byCpu[1].cpu)

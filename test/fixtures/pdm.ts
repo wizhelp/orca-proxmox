@@ -56,7 +56,7 @@ export function pdmRoutes(now: number): Record<string, Route> {
     '/remotes/remote': [
       { type: 'pve', id: 'pve-fsn', authid: 'pdm@pve!pdm', token: '', nodes: ['hostname=10.0.0.11'] },
       { type: 'pve', id: 'pve-hel', authid: 'pdm@pve!pdm', token: '', nodes: ['hostname=10.0.1.11'] },
-      { type: 'pve', id: 'pve-lab', authid: 'pdm@pve!pdm', token: '', nodes: ['hostname=192.168.7.2'] },
+      { type: 'pve', id: 'pve-c', authid: 'pdm@pve!pdm', token: '', nodes: ['hostname=192.168.7.2'] },
       { type: 'pbs', id: 'pbs-main', authid: 'pdm@pbs!pdm', token: '', nodes: ['hostname=10.0.0.50'] }
     ],
     '/resources/list?max-age=30': [
@@ -81,7 +81,7 @@ export function pdmRoutes(now: number): Record<string, Route> {
           guest('pve-lxc', 'pve-hel', 'hel-pve1', 200, 'monitoring', 'running', { tags: 'infra;metrics' })
         ]
       },
-      { remote: 'pve-lab', error: 'error connecting to https://192.168.7.2:8006/ - tcp connect error: deadline has elapsed' },
+      { remote: 'pve-c', error: 'error connecting to https://192.168.7.2:8006/ - tcp connect error: deadline has elapsed' },
       {
         remote: 'pbs-main',
         resources: [

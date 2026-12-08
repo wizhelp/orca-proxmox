@@ -62,7 +62,7 @@ test('hosts, guests and the datastore of the recorded estate', async () => {
     snap.hosts.map((h) => `${h.remote}/${h.node} ${h.status} ${h.version}`),
     [
       'alpha/pve online 9.2.32',
-      'beta/pve01 online 9.2.32',
+      'beta/pve-node-1 online 9.2.32',
       'gamma/pve-gamma online 9.2.32',
       // PBS calls its node `localhost`; the remote's name is shown instead.
       'gamma-pbs/gamma-pbs online 4.2.14',

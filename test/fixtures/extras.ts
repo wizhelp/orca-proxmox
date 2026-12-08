@@ -51,9 +51,9 @@ export function exampleExtras(now: number): Record<string, unknown> {
     '/remotes/tasks/list': [
       task('pve-a', 'pve-a', 'qmstart', '314', t - 120, 3, null),
       task('pve-b', 'pve-b', 'vzdump', '332', t - 2 * HOUR, 610, 'job errors'),
-      task('pve-backup-pbs', 'localhost', 'backup', 'main:vm/332', t - 2 * HOUR, 600, 'unexpected EOF', 'pbs', 'beta@pbs!pve'),
-      task('pve-backup-pbs', 'localhost', 'backup', 'main:vm/411', t - 3 * HOUR, 95, 'OK', 'pbs', 'delta@pbs!pve'),
-      task('pve-lab', 'pve-lab', 'vzdump', '411', t - 3 * HOUR, 310, 'OK'),
+      task('pbs-store', 'localhost', 'backup', 'main:vm/332', t - 2 * HOUR, 600, 'unexpected EOF', 'pbs', 'beta@pbs!pve'),
+      task('pbs-store', 'localhost', 'backup', 'main:vm/411', t - 3 * HOUR, 95, 'OK', 'pbs', 'delta@pbs!pve'),
+      task('pve-c', 'pve-c', 'vzdump', '411', t - 3 * HOUR, 310, 'OK'),
       task('pve-a', 'pve-a', 'vzshutdown', '431', t - 5 * HOUR, 12, 'OK'),
       task('pve-a', 'pve-a', 'vzstart', '431', t - 5 * HOUR + 30, 4, 'WARNINGS: 1'),
       task('pve-b', 'pve-b', 'aptupdate', '', t - 8 * HOUR, 40, 'OK')
@@ -64,8 +64,8 @@ export function exampleExtras(now: number): Record<string, unknown> {
       nodes: { 'pve-a': { 'number-of-updates': 12, 'last-refresh': t - 6 * HOUR, status: 'success', versions: [] } }
     },
     '/pve/remotes/pve-b/updates': { 'remote-type': 'pve', status: 'success', nodes: { 'pve-b': { 'number-of-updates': 0, 'last-refresh': t - 6 * HOUR, status: 'success' } } },
-    '/pve/remotes/pve-backup/updates': { 'remote-type': 'pve', status: 'unknown', nodes: {} },
-    '/pve/remotes/pve-lab/updates': { 'remote-type': 'pve', status: 'unknown', nodes: {} },
+    '/pve/remotes/pve-store/updates': { 'remote-type': 'pve', status: 'unknown', nodes: {} },
+    '/pve/remotes/pve-c/updates': { 'remote-type': 'pve', status: 'unknown', nodes: {} },
     '/pve/remotes/pve-a/nodes/pve-a/config': { description: 'Main node. Runs the PDM VM and the automation containers.' },
     '/pve/remotes/pve-a/qemu/320/config?state=active': config('/pve/remotes/pve-a/qemu/320/config?state=active', 'Proxmox Datacenter Manager.\nBack up before upgrades.'),
     '/pve/remotes/pve-b/qemu/332/config?state=active': config('/pve/remotes/pve-b/qemu/332/config?state=active', 'Production web app. Owner: web team.')

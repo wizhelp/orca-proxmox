@@ -42,9 +42,9 @@ test('a drop lands only among its own level', () => {
 test('the estate in the saved order, guests sortable', async () => {
   const { renamedEstate } = await import('./fixtures/estate')
   const snap = await renamedEstate()
-  const order = ['remote|pve-lab', 'guest|pve-a/431']
+  const order = ['remote|pve-c', 'guest|pve-a/431']
   const sorted = ordered(snap, order)
-  assert.equal(sorted.remotes[0].id, 'pve-lab')
+  assert.equal(sorted.remotes[0].id, 'pve-c')
   const main1 = snap.hosts.find((h) => h.key === 'pve-a/pve-a')!
   assert.deepEqual(sorted.guestsOf(main1).map((g) => g.vmid), [431, 310, 314, 320, 430])
   assert.deepEqual(ordered(snap, order, 'name').guestsOf(main1).map((g) => g.vmid), [430, 431, 310, 314, 320])

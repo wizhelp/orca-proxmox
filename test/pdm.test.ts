@@ -34,7 +34,7 @@ test('reads remotes, hosts, guests and datastores from PDM', async () => {
     [
       ['pve-fsn', 'pve', true],
       ['pve-hel', 'pve', true],
-      ['pve-lab', 'pve', false],
+      ['pve-c', 'pve', false],
       ['pbs-main', 'pbs', true]
     ]
   )
@@ -44,7 +44,7 @@ test('reads remotes, hosts, guests and datastores from PDM', async () => {
   assert.equal(fsn1.uptime, 3456100)
   assert.equal(fsn1.online, true)
 
-  const lab = inventory.hosts.find((h) => h.remote === 'pve-lab')!
+  const lab = inventory.hosts.find((h) => h.remote === 'pve-c')!
   assert.equal(lab.status, 'unreachable')
   assert.match(lab.detailError ?? '', /deadline has elapsed/)
 

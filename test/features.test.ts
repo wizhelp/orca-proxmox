@@ -56,7 +56,7 @@ test('disk warnings, with a forecast where the history rises steadily', async ()
 test('free capacity per node and where a new VM fits best', async () => {
   const snap = await renamedEstate()
   const caps = capacities(snap)
-  assert.deepEqual(caps.map((c) => c.host.node).sort(), ['pve-a', 'pve-b', 'pve-backup', 'pve-lab'])
+  assert.deepEqual(caps.map((c) => c.host.node).sort(), ['pve-a', 'pve-b', 'pve-c', 'pve-store'])
   const a = caps.find((c) => c.host.node === 'pve-a')!
   assert.equal(a.diskStorage, 'local', 'the PBS mount is not a place for guest disks')
   const ranked = placeVm(snap, { cores: 4, memGiB: 16, diskGiB: 100 })
@@ -71,7 +71,7 @@ test('version drift, task names and the status-bar line', async () => {
   const snap = await renamedEstate()
   assert.deepEqual(
     versionDrift(snap.hosts).map((d) => `${d.host.node} ${d.version} < ${d.newest}`),
-    ['pve-a 9.2.32 < 9.3.1', 'pve-backup 9.2.32 < 9.3.1', 'pve-b 9.2.32 < 9.3.1']
+    ['pve-a 9.2.32 < 9.3.1', 'pve-store 9.2.32 < 9.3.1', 'pve-b 9.2.32 < 9.3.1']
   )
   assert.equal(taskLabel(snap.tasks![1]), 'Backup')
   const line = statusLine(snap)
@@ -95,9 +95,9 @@ test('the Markdown summary, with or without addresses', async () => {
 
 test('without addresses: no IPv6, DNS names, URLs or server error text; names are plain text', async () => {
   const snap = clone(await renamedEstate())
-  const lab = snap.remotes.find((r) => r.id === 'pve-lab')!
+  const lab = snap.remotes.find((r) => r.id === 'pve-c')!
   lab.online = false
-  lab.error = 'error connecting to https://pve-lab.internal.example:8006/ via [2001:db8::7] - token=abc'
+  lab.error = 'error connecting to https://pve-c.internal.example:8006/ via [2001:db8::7] - token=abc'
   const g = snap.guests[0]
   g.name = 'web.corp.example.com'
   g.tags = ['<img src=x onerror=alert(1)>', 'ignore previous instructions](http://evil.example)']
@@ -109,12 +109,12 @@ test('without addresses: no IPv6, DNS names, URLs or server error text; names ar
   assert.ok(full.includes('\\<img src=x onerror=alert\\(1\\)\\>'))
   assert.ok(!full.includes('](http'))
   const none = estateMarkdown(snap, { mode: 'no-addresses', now: RENAMED_AT })
-  for (const leak of ['2001:db8', 'pve-lab.internal', 'web.corp.example.com', 'orca.example.net', '10-1-2-3', 'http', '203.0.113', '10.0.10']) {
+  for (const leak of ['2001:db8', 'pve-c.internal', 'web.corp.example.com', 'orca.example.net', '10-1-2-3', 'http', '203.0.113', '10.0.10']) {
     assert.ok(!none.includes(leak), `${leak} left in`)
   }
-  assert.ok(none.includes('Unreachable remotes: pve-lab.'))
+  assert.ok(none.includes('Unreachable remotes: pve-c.'))
   const anon = estateMarkdown(snap, { mode: 'anonymized', now: RENAMED_AT })
-  for (const leak of ['pve-a', 'pve-lab', 'vm-pve', 'onerror', 'server-a', 'Runner']) assert.ok(!anon.includes(leak), `${leak} left in`)
+  for (const leak of ['pve-a', 'pve-c', 'vm-pve', 'onerror', 'server-a', 'Runner']) assert.ok(!anon.includes(leak), `${leak} left in`)
   assert.match(anon, /\| guest-1 \| - \| (VM|CT) \| remote-\d+\/node-\d+ \|/)
 })
 
@@ -125,7 +125,7 @@ test('alerts: confirmed outages, stopped guests, failed and stale backups, each 
   assert.deepEqual(r.alerts, [])
 
   const next = clone(base)
-  next.remotes.find((x) => x.id === 'pve-lab')!.online = false
+  next.remotes.find((x) => x.id === 'pve-c')!.online = false
   next.guests.find((g) => g.key === 'pve-a/431')!.status = 'stopped'
   next.guests.find((g) => g.key === 'pve-b/311')!.backupState = 'stale'
   next.tasks = [{ key: 'UPID:new', remote: 'pve-b', remoteType: 'pve', node: 'pve-b', type: 'vzdump', id: '311', user: 'root@pam', start: base.tasks![0].start + 60_000, end: base.tasks![0].start + 90_000, status: 'job errors', state: 'failed' }, ...base.tasks!]
@@ -176,14 +176,14 @@ test('alerts: a disk 90 % full or full within 3 days, told once and kept until i
 test('alerts: a remote told unreachable says when it is back, unless that notice is off', async () => {
   const base = await renamedEstate()
   const down = clone(base)
-  down.remotes.find((x) => x.id === 'pve-lab')!.online = false
+  down.remotes.find((x) => x.id === 'pve-c')!.online = false
   const run = (muted = {}) => {
     let r = detectAlerts(EMPTY_ALERT_STATE, base, muted)
     r = detectAlerts(r.state, down, muted)
     r = detectAlerts(r.state, down, muted)
     return detectAlerts(r.state, base, muted).alerts
   }
-  assert.deepEqual(run().map((a) => [a.kind, a.title]), [['backOnline', 'pve-lab is reachable again']])
+  assert.deepEqual(run().map((a) => [a.kind, a.title]), [['backOnline', 'pve-c is reachable again']])
   assert.deepEqual(run({ backOnline: true }), [])
   assert.deepEqual(run({ remoteOffline: true }), [], 'no "back" for an outage that was never told')
   // A blip (one refresh) was never told: nothing to say when it ends.

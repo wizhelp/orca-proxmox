@@ -37,7 +37,7 @@ export function normalizeName(name: string): string {
   return isAddress(lower) ? lower : lower.split('.')[0]
 }
 
-/** Equal, or equal but for a plural `s` (`pve-backups` and `pve-backup`). */
+/** Equal, or equal but for a plural `s` (`pve-stores` and `pve-store`). */
 function sameName(a: string, b: string): boolean {
   return a === b || `${a}s` === b || `${b}s` === a
 }
