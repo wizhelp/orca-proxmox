@@ -45,6 +45,8 @@ import { SetupService } from './setup/service'
 import { startCommandGuard } from './guard/service'
 import { lookup } from 'node:dns/promises'
 import type { AlertState } from './features/alerts'
+import { estateForAgents } from './estate-agents'
+import { estateDir } from './estate-file-writer'
 import type { JsonValue } from 'orca/worker'
 
 const CONNECTIONS_KEY = 'connections'
@@ -148,6 +150,8 @@ let importPlatform: NodeJS.Platform = process.platform
 const IMPORT_STATUS_KEY = 'import.status'
 /** The background loop (status bar, alerts); off in tests unless they ask for it. */
 let background = true
+/** Where the estate file for agents goes; tests point it at a temporary folder. */
+let estateFileDir: () => string = estateDir
 const ALERT_STATE_KEY = 'alerts.state'
 /** The terminals the plugin opened (newest last), so they can be told apart from others' later. */
 const TERMINALS_KEY = 'terminals'
@@ -188,7 +192,11 @@ export function useTestDoubles(doubles: {
   importPath?: string
   importPlatform?: NodeJS.Platform
   sleep?: (ms: number) => Promise<void>
+  estateDir?: string
 }): void {
+  // Never the real estate folder in tests.
+  const dir = doubles.estateDir ?? join(tmpdir(), 'orca-proxmox-test-estate-unused')
+  estateFileDir = () => dir
   sleep = doubles.sleep ?? ((ms) => new Promise((r) => setTimeout(r, Math.min(ms, 5))))
   background = doubles.background ?? false
   resolveName = doubles.resolveName ?? (async () => [])
@@ -1150,6 +1158,9 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
   })
   // The status-bar item runs this: show the panel (Orca's plugin API cannot, its CLI can).
+  // The estate file and daily report for Orca's bots and agents (estate-agents.ts).
+  const agents = estateForAgents(orca, { dir: () => estateFileDir(), now: () => clock(), log, background })
+
   orca.commands.register('proxmox.openPanel', async () => {
     const run = (cliRunner ?? nodeCliRunner)()
     const list = (await run(['plugin', 'list'], 20000)) as { plugins?: { pluginKey?: string }[] }
@@ -1163,7 +1174,11 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   if (!background) return
   loop = new Background({
-    load: () => loadEstate(false),
+    load: async () => {
+      const answer = await loadEstate(false)
+      await agents.onRefresh(answer)
+      return answer
+    },
     settings: loadSettings,
     statusBar: async (line) => {
       if (!orca.host.has('statusBar.update')) return
@@ -1209,6 +1224,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
   stopped = false
   timer = setTimeout(() => void tick(), 3000)
+  agents.start()
 }
 
 let timer: ReturnType<typeof setTimeout> | undefined
