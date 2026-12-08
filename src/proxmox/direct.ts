@@ -10,11 +10,14 @@
 //   /nodes/{node}/apt/update                              pending updates (Sys.Audit)
 //   /nodes/{node}/network, …/config, …/{type}/{vmid}/config      addresses and notes
 //   /nodes/{node}/qemu/{vmid}/agent/get-fsinfo            disk use inside VMs (guest agent)
+//   /nodes/{node}/certificates/info, /nodes/{node}/subscription   certificate expiry, subscription (Sys.Audit)
 // PBS (token header `PBSAPIToken=user@realm!id:secret`, role Audit on /):
 //   /version, /nodes/localhost/status, /status/datastore-usage, /admin/datastore
 //   /admin/datastore/{store}/namespace, …/snapshots       backups
 //   /nodes/localhost/rrd, /admin/datastore/{store}/rrd   history
 //   /nodes/localhost/tasks, /nodes/localhost/apt/update, /nodes/localhost/network
+//   /nodes/localhost/certificates/info, /nodes/localhost/subscription   certificate expiry, subscription (Sys.Audit)
+//   /admin/verify, /admin/prune, /admin/gc                 last job runs per datastore (Datastore.Audit)
 import type { ConnectionConfig, Datastore, Guest, Host, Remote, Storage, Task } from '../model'
 import { ApiError, mapLimit, type ProxmoxClient } from './client'
 import {
@@ -44,6 +47,8 @@ import {
   type VersionInfo
 } from './pdm'
 import type { AccessCheck, BackupScan, EstateSource, Inventory, MetricsScan, NetworkScan } from './source'
+import { emptyHealth, jobRuns, parseQuorum, parseSubscription, servedCert, type Gate, type HealthReading, type HealthScan } from './health'
+import type { DatastoreJobs, JobRun } from '../model'
 import { safeIp, safeTarget } from '../features/targets'
 
 const seg = encodeURIComponent
@@ -127,7 +132,8 @@ export class PveSource implements EstateSource {
     const id = remoteName(this.connection)
     // The cluster's own name (or a standalone node's), for backups whose namespace or owner is named after it.
     const own = (isObj(cluster) && str(cluster.name)) || (nodes.length === 1 ? nodes[0].node : undefined)
-    const remote: Remote = { id, type: 'pve', online: true, webUrl: this.client.baseUrl, direct: true, ...(own && own !== id ? { alias: own } : {}) }
+    const quorum = parseQuorum(status)
+    const remote: Remote = { id, type: 'pve', online: true, webUrl: this.client.baseUrl, direct: true, ...(own && own !== id ? { alias: own } : {}), ...(quorum ? { quorum } : {}) }
     const address = safeTarget(hostOf(this.connection.baseUrl))
     const hosts: Host[] = nodes.map((n) => ({
       key: `${id}/${n.node}`,
@@ -254,6 +260,19 @@ export class PveSource implements EstateSource {
 
   readGuestFs(guest: Guest, signal?: AbortSignal): Promise<unknown> {
     return this.client.get<unknown>(`/nodes/${seg(guest.node)}/qemu/${guest.vmid}/agent/get-fsinfo`, {}, signal)
+  }
+
+  /** Each online node's certificate and subscription; quorum comes with the inventory (/cluster/status). */
+  async fetchHealth(inventory: Inventory, gate: Gate, signal?: AbortSignal): Promise<HealthScan> {
+    const scan = emptyHealth()
+    const hosts = inventory.hosts.filter((h) => h.online && h.node)
+    await mapLimit(hosts, PARALLEL, async (host) => {
+      const base = `/nodes/${seg(host.node)}`
+      const cert = await gate.ask(`${host.key}|cert`, `${host.remote}|cert`, `Certificate of ${host.key}`, async () => servedCert(await this.client.get<unknown>(`${base}/certificates/info`, {}, signal)))
+      const subscription = await gate.ask(`${host.key}|subscription`, `${host.remote}|subscription`, `Subscription of ${host.key}`, async () => parseSubscription(await this.client.get<unknown>(`${base}/subscription`, {}, signal)))
+      scan.hosts[host.key] = { ...(cert ? { cert } : {}), ...(subscription ? { subscription } : {}) }
+    })
+    return scan
   }
 }
 
@@ -407,4 +426,47 @@ export class PbsSource implements EstateSource {
     }
     return scan
   }
+
+  /** The server's certificate and subscription, and each datastore's last verification, GC and prune runs. */
+  async fetchHealth(inventory: Inventory, gate: Gate, signal?: AbortSignal): Promise<HealthScan> {
+    const scan = emptyHealth()
+    const host = inventory.hosts[0]
+    if (!host) return scan
+    const id = host.remote
+    const [cert, subscription, verify, prune, gc] = await Promise.all([
+      gate.ask(`${host.key}|cert`, `${id}|cert`, `Certificate of ${id}`, async () => servedCert(await this.client.get<unknown>('/nodes/localhost/certificates/info', {}, signal))),
+      gate.ask(`${host.key}|subscription`, `${id}|subscription`, `Subscription of ${id}`, async () => parseSubscription(await this.client.get<unknown>('/nodes/localhost/subscription', {}, signal))),
+      gate.ask(`${id}|verify`, `${id}|verify`, `Verification jobs of ${id}`, async () => jobRuns(await this.client.get<unknown>('/admin/verify', {}, signal))),
+      gate.ask(`${id}|prune`, `${id}|prune`, `Prune jobs of ${id}`, async () => jobRuns(await this.client.get<unknown>('/admin/prune', {}, signal))),
+      // PBS 3.3 and newer list garbage collection like the other jobs; older ones answer 404 and the task list stands in.
+      gate.ask(`${id}|gc`, `${id}|gc`, `Garbage collection of ${id}`, async () => jobRuns(await this.client.get<unknown>('/admin/gc', {}, signal)))
+    ])
+    scan.hosts[host.key] = { ...(cert ? { cert } : {}), ...(subscription ? { subscription } : {}) }
+    for (const store of inventory.datastores) {
+      const jobs = storeJobs(store.name, { verify, prune, gc })
+      if (jobs) scan.datastores[store.key] = { jobs }
+    }
+    return scan
+  }
+}
+
+/**
+ * One datastore's runs out of the server's job lists: what was read; unreadable only when every
+ * list was refused (a datastore without such jobs simply has none).
+ */
+export function storeJobs(store: string, lists: Record<keyof DatastoreJobs, HealthReading<Record<string, JobRun>> | undefined>): HealthReading<DatastoreJobs> | undefined {
+  const jobs: DatastoreJobs = {}
+  let read = false
+  let refused: HealthReading<DatastoreJobs> | undefined
+  for (const kind of ['verify', 'gc', 'prune'] as const) {
+    const list = lists[kind]
+    if (!list) continue
+    if ('unreadable' in list) {
+      refused ??= { unreadable: list.unreadable }
+      continue
+    }
+    read = true
+    if (list.value[store]) jobs[kind] = list.value[store]
+  }
+  return read ? { value: jobs } : refused
 }

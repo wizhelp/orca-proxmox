@@ -14,6 +14,14 @@ Releases are tagged `vX.Y.Z`. Earlier releases are summarised in the Status tabl
   other agents are logged and notified. New settings `commandGuard`, `commandGuardMode` (block or
   warn only), `commandGuardEverywhere` and `commandGuardRules` (editable, with the palette command
   **Proxmox: Reset the command guard rules**). See [README](README.md#command-guard).
+- **Certificates, subscriptions, quorum and datastore jobs**, read on the backup scan interval in
+  the background with the existing read-only tokens: each PVE node's and PBS's certificate expiry
+  (warning under 30 days, red under 7), each node's subscription (informational), each PVE
+  cluster's quorum, and each PBS datastore's last verification, GC and prune run (PDM: from the
+  task list). New alerts, on by default: `alertCertExpiring` (**Alert: certificate expiring**,
+  under 7 days) and `alertQuorumLost` (**Alert: cluster quorum lost**). A call the token may not
+  make is shown once and not asked again for 6 hours. See the README's *Certificates,
+  subscriptions and quorum* for the endpoints and privileges.
 
 ## 0.7.0
 

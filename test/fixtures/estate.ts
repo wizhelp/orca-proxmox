@@ -1,10 +1,10 @@
 // Worker answers for panel tests and `orca plugin check`, built by the real PDM source and
 // EstateService over the recorded PDM answers, so the panel is checked against real shapes.
 import { EstateService } from '../../src/estate'
-import { DEFAULT_SETTINGS, type ConnectionConfig, type EstateSnapshot } from '../../src/model'
+import { DEFAULT_SETTINGS, type ConnectionConfig, type EstateSnapshot, type PluginSettings } from '../../src/model'
 import type { ConfigAnswer } from '../../src/protocol'
 import { ProxmoxClient } from '../../src/proxmox/client'
-import { createSource } from '../../src/proxmox/source'
+import { createSource, type EstateSource } from '../../src/proxmox/source'
 import { mockTransport, pdmRoutes } from './pdm'
 import { RECORDED_AT, recordedRoutes } from './recorded-pdm'
 import { RENAMED_AT } from './recorded-pdm-renamed'
@@ -100,11 +100,19 @@ async function build(routes: Record<string, unknown>, now: number, orcaAwareness
     transport: mockTransport(routes),
     probe: async () => null
   })
-  const snapshot = await new EstateService(() => now).get(createSource('pdm', client), fixtureConnection, { ...DEFAULT_SETTINGS, orcaAwareness }, {
-    maxAgeMs: 0
-  })
+  const snapshot = await withHealth(new EstateService(() => now), createSource('pdm', client), fixtureConnection, { ...DEFAULT_SETTINGS, orcaAwareness })
   // As it crosses from the worker to the panel: JSON, so absent fields are dropped.
   return JSON.parse(JSON.stringify(snapshot)) as EstateSnapshot
+}
+
+/**
+ * A snapshot as the panel sees it once the background health read (certificates, subscriptions,
+ * quorum, datastore jobs) has landed: refreshes never wait for it, so the first one has none.
+ */
+export async function withHealth(service: EstateService, source: EstateSource, connection: ConnectionConfig, settings: PluginSettings): Promise<EstateSnapshot> {
+  await service.get(source, connection, settings, { maxAgeMs: 0 })
+  await service.whenHealthRead()
+  return service.get(source, connection, settings, { maxAgeMs: 0 })
 }
 
 /** The example PVE cluster and PBS reached directly, beside the PDM estate (fixtures/direct.ts). */
@@ -135,7 +143,7 @@ export async function mixedEstate(): Promise<{ snapshot: EstateSnapshot; config:
   })
   const scope = estateScope(connections)
   const scopeConnection: ConnectionConfig = { id: scope, kind: 'pdm', baseUrl: connections.map((c) => c.baseUrl).sort().join(' '), tokenId: '', fingerprint: '' }
-  const snapshot = await new EstateService(() => RENAMED_AT).get(new CompositeSource(parts), scopeConnection, { ...DEFAULT_SETTINGS, orcaAwareness: true }, { maxAgeMs: 0 })
+  const snapshot = await withHealth(new EstateService(() => RENAMED_AT), new CompositeSource(parts), scopeConnection, { ...DEFAULT_SETTINGS, orcaAwareness: true })
   const orca = await new OrcaService(() => recordedCli(), () => RENAMED_AT).view(snapshot, {})
   const views = connections.map((c) => ({ ...c, hasSecret: true }))
   return {

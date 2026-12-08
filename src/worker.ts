@@ -320,7 +320,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   stopped = false
   /** Which PDM cluster each enrich-only connection adds to, for the current configuration. */
   const enrichBindings: EnrichBindings = new Map()
-  const estate = new EstateService(() => clock())
+  const estate = new EstateService(() => clock(), (text) => log(text))
   const identities = new ServerIdentities(() => ({
     run: (cliRunner ?? nodeCliRunner)(),
     sleep: (ms) => sleep(ms),
@@ -468,7 +468,9 @@ export default function activate(orca: OrcaWorkerApi): void {
       alertBackupStale: flag(raw.alertBackupStale, DEFAULT_SETTINGS.alertBackupStale),
       alertDiskFull: flag(raw.alertDiskFull, DEFAULT_SETTINGS.alertDiskFull),
       alertConnectionDown: flag(raw.alertConnectionDown, DEFAULT_SETTINGS.alertConnectionDown),
-      alertBackOnline: flag(raw.alertBackOnline, DEFAULT_SETTINGS.alertBackOnline)
+      alertBackOnline: flag(raw.alertBackOnline, DEFAULT_SETTINGS.alertBackOnline),
+      alertCertExpiring: flag(raw.alertCertExpiring, DEFAULT_SETTINGS.alertCertExpiring),
+      alertQuorumLost: flag(raw.alertQuorumLost, DEFAULT_SETTINGS.alertQuorumLost)
     }
   }
 

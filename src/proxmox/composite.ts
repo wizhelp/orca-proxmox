@@ -16,6 +16,7 @@ import { connectionScope, type ConnectionConfig, type Guest, type Host, type Dat
 import type { AccessCheck, BackupScan, EstateSource, Inventory, MetricsScan, NetworkScan } from './source'
 import { ApiError } from './client'
 import { message, unreachableHost } from './pdm'
+import { emptyHealth, type Gate, type HealthScan } from './health'
 
 export type Part = { connection: ConnectionConfig; source: EstateSource }
 /**
@@ -401,6 +402,51 @@ export class CompositeSource implements EstateSource {
       })
     )
     return { hosts, warnings: [...values.flatMap((r) => r.warnings), ...warnings, ...more] }
+  }
+
+  /**
+   * Each part's health under estate names, each through its own share of the gate. Enrich-only
+   * parts add their nodes' certificates and subscriptions to the PDM nodes they match, where PDM
+   * gave none (PDM passes on no certificate call), and their cluster's quorum to the bound cluster.
+   */
+  async fetchHealth(inventory: Inventory, gate: Gate, signal?: AbortSignal): Promise<HealthScan> {
+    const enrichers = [...this.enrichNative]
+    const enrichHosts = [...this.enrichHosts]
+    const { results, warnings } = await this.each(inventory, async (part, own, names) => {
+      if (!part.source.fetchHealth) return emptyHealth()
+      const r = await part.source.fetchHealth(own, gate.scoped(part.connection.id), signal)
+      return { ...r, hosts: renameRecord(names, r.hosts), remotes: Object.fromEntries(Object.entries(r.remotes).map(([k, v]) => [rename(names, k), v])), datastores: renameRecord(names, r.datastores) }
+    })
+    const values = results.map((r) => r.value)
+    const scan: HealthScan = {
+      hosts: Object.assign({}, ...values.map((r) => r.hosts)),
+      remotes: Object.assign({}, ...values.map((r) => r.remotes)),
+      datastores: Object.assign({}, ...values.map((r) => r.datastores)),
+      warnings: [...values.flatMap((r) => r.warnings), ...warnings]
+    }
+    const missing = (r: { value: unknown } | { unreadable: unknown } | undefined) => !r || 'unreadable' in r
+    await Promise.all(
+      enrichers.map(async ([i, own]) => {
+        const part = this.parts[i]
+        if (!part.source.fetchHealth) return
+        try {
+          const r = await part.source.fetchHealth({ ...own, guests: [] }, gate.scoped(part.connection.id), signal)
+          for (const [key, e] of enrichHosts) {
+            if (e.part !== i) continue
+            const theirs = r.hosts[e.host.key]
+            const mine = (scan.hosts[key] ??= {})
+            if (theirs?.cert && !missing(theirs.cert) && missing(mine.cert)) mine.cert = theirs.cert
+            if (theirs?.subscription && !missing(theirs.subscription) && missing(mine.subscription)) mine.subscription = theirs.subscription
+          }
+          const bound = this.bindings.get(connectionScope(part.connection))
+          const quorum = own.remotes[0]?.quorum
+          if (bound && bound !== 'ambiguous' && quorum && missing(scan.remotes[bound]?.quorum)) scan.remotes[bound] = { quorum: { value: quorum } }
+        } catch (error) {
+          scan.warnings.push(`${connectionLabel(part.connection)} (enrich only): certificates and subscriptions could not be read: ${message(error)}`)
+        }
+      })
+    )
+    return scan
   }
 
   readGuestFs(guest: Guest, signal?: AbortSignal): Promise<unknown> {

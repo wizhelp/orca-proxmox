@@ -3,8 +3,9 @@
 import type { EstateSnapshot, SourceError } from '../model'
 import { diskWarnings } from './capacity'
 import { isBackupTask, taskLabel } from './insights'
+import { CERT_ALERT_DAYS, certDate, certDays, certText } from './health'
 
-export type AlertKind = 'remoteOffline' | 'guestStopped' | 'backupFailed' | 'backupStale' | 'diskFull' | 'connectionDown' | 'backOnline'
+export type AlertKind = 'remoteOffline' | 'guestStopped' | 'backupFailed' | 'backupStale' | 'diskFull' | 'connectionDown' | 'backOnline' | 'certExpiring' | 'quorumLost'
 
 export type Alert = { kind: AlertKind; key: string; title: string; body: string }
 
@@ -73,13 +74,27 @@ export function detectAlerts(state: AlertState, snap: EstateSnapshot, muted: Par
     problems.set(key, { kind: 'diskFull', key, title: `${w.label} is ${percent(w.usage)} full`, body: `${percent(w.usage)} used${when}; free space before writes fail.` })
   }
 
+  // A certificate expiring within a week (or expired), told once until it is renewed.
+  for (const h of snap.hosts) {
+    if (!h.cert || !h.node || certDays(h.cert, snap.fetchedAt) >= CERT_ALERT_DAYS) continue
+    const key = `cert|${h.key}`
+    const name = h.remoteType === 'pbs' ? h.remote : `${h.remote}/${h.node}`
+    problems.set(key, { kind: 'certExpiring', key, title: `Certificate of ${name} ${certText(h.cert, snap.fetchedAt)}`, body: `Its API certificate is valid until ${certDate(h.cert)}; renew it before clients refuse the connection.` })
+  }
+  // A PVE cluster without quorum (confirmed over two refreshes): its nodes refuse most changes.
+  for (const r of snap.remotes) {
+    if (!r.online || !r.quorum || r.quorum.quorate) continue
+    const key = `quorum|${r.id}`
+    problems.set(key, { kind: 'quorumLost', key, title: `${r.id} lost quorum`, body: 'The cluster reports no quorum: guests keep running, but starting, migrating and changing them is refused until enough nodes are back.' })
+  }
+
   const alerts: Alert[] = []
   const seen: Record<string, number> = {}
   const told = new Set(state.told)
   for (const [key, alert] of problems) {
     seen[key] = (state.seen[key] ?? 0) + 1
-    // Stale backups need no confirmation: they come from slow scans, not a single refresh.
-    const confirmed = alert.kind === 'backupStale' || seen[key] >= CONFIRM
+    // Stale backups and certificates need no confirmation: they come from slow scans, not a single refresh.
+    const confirmed = alert.kind === 'backupStale' || alert.kind === 'certExpiring' || seen[key] >= CONFIRM
     if (state.primed && confirmed && !told.has(key)) {
       told.add(key)
       if (!muted[alert.kind]) alerts.push(alert)

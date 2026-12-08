@@ -31,7 +31,9 @@ export function mutedKinds(settings: PluginSettings): Partial<Record<AlertKind, 
     backupStale: !settings.alertBackupStale,
     diskFull: !settings.alertDiskFull,
     connectionDown: !settings.alertConnectionDown,
-    backOnline: !settings.alertBackOnline
+    backOnline: !settings.alertBackOnline,
+    certExpiring: !settings.alertCertExpiring,
+    quorumLost: !settings.alertQuorumLost
   }
 }
 

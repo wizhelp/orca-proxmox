@@ -8,7 +8,7 @@ import { RENAMED_AT } from './fixtures/recorded-pdm-renamed'
 test('tasks of every remote, newest first, with their state', async () => {
   const snap = await renamedEstate()
   const tasks = snap.tasks!
-  assert.equal(tasks.length, 8)
+  assert.equal(tasks.length, 11)
   assert.ok(tasks.every((t, i) => i === 0 || tasks[i - 1].start >= t.start))
   assert.deepEqual(
     tasks.map((t) => `${t.remote}/${t.type}/${t.id ?? ''}:${t.state}`),
@@ -20,7 +20,10 @@ test('tasks of every remote, newest first, with their state', async () => {
       'pve-c/vzdump/411:ok',
       'pve-a/vzstart/431:warning',
       'pve-a/vzshutdown/431:ok',
-      'pve-b/aptupdate/:ok'
+      'pve-b/aptupdate/:ok',
+      'pbs-store/garbage_collection/main:ok',
+      'pbs-store/prunejob/main:p-daily:ok',
+      'pbs-store/verificationjob/main:v-weekly:warning'
     ]
   )
   const pbs = tasks.find((t) => t.remoteType === 'pbs')!

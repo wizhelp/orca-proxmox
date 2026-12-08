@@ -70,9 +70,25 @@ export function pveRoutes(now: number): Record<string, unknown> {
         { name: 'tmpfs', mountpoint: '/run', type: 'tmpfs', 'total-bytes': 1 * GiB, 'used-bytes': 0 }
       ]
     },
-    '/nodes/pve-x1/qemu/502/agent/get-fsinfo': { status: 500, body: '{"data":null}' }
+    '/nodes/pve-x1/qemu/502/agent/get-fsinfo': { status: 500, body: '{"data":null}' },
+    // pve-x1 serves a custom certificate that expires in 20 days (its self-signed one is unused);
+    // pve-x2 its self-signed one, valid for most of a year.
+    '/nodes/pve-x1/certificates/info': [
+      { filename: 'pve-root-ca.pem', notbefore: t - 400 * DAY, notafter: t + 3000 * DAY, subject: '/CN=Proxmox Virtual Environment' },
+      { filename: 'pve-ssl.pem', notbefore: t - 400 * DAY, notafter: t + 2 * DAY },
+      { filename: 'pveproxy-ssl.pem', notbefore: t - 70 * DAY, notafter: t + 20 * DAY + 3600, subject: '/CN=pve-x1.example.test' }
+    ],
+    '/nodes/pve-x2/certificates/info': [
+      { filename: 'pve-root-ca.pem', notbefore: t - 400 * DAY, notafter: t + 3000 * DAY },
+      { filename: 'pve-ssl.pem', notbefore: t - 30 * DAY, notafter: t + 300 * DAY + 3600 }
+    ],
+    // Never kept: the key, server id and message.
+    '/nodes/pve-x1/subscription': { status: 'active', level: 'c', nextduedate: '2027-03-01', key: 'pve4c-0000000000', serverid: '00000000000000000000000000000000', productname: 'Proxmox VE Community Subscription 4 CPUs/year' },
+    '/nodes/pve-x2/subscription': { status: 'notfound', message: 'There is no subscription key', url: 'https://www.proxmox.com/en/proxmox-virtual-environment/pricing' }
   }
 }
+
+const DAY = 86400
 
 export function pbsRoutes(now: number): Record<string, unknown> {
   const t = Math.floor(now / 1000)
@@ -90,6 +106,14 @@ export function pbsRoutes(now: number): Record<string, unknown> {
       { upid: `UPID:backup-x:0000A1B2:00C3D4E5:${(t - 7000).toString(16).toUpperCase()}:backup:store-x\\x3avm/502:backup@pbs!lab:`, worker_type: 'backup', worker_id: 'store-x:vm/502', user: 'backup@pbs!lab', starttime: t - 7000, endtime: t - 6900, status: 'unexpected EOF' }
     ],
     '/nodes/localhost/apt/update': [{ Package: 'proxmox-backup-server' }],
-    '/nodes/localhost/network': [{ iface: 'eth0', address: '198.51.100.30' }]
+    '/nodes/localhost/network': [{ iface: 'eth0', address: '198.51.100.30' }],
+    '/nodes/localhost/certificates/info': [{ filename: 'proxy.pem', notbefore: t - 85 * DAY, notafter: t + 5 * DAY + 3600, subject: '/CN=pbs.example.test' }],
+    '/nodes/localhost/subscription': { status: 'notfound', message: 'There is no subscription key' },
+    // Job status lists, every job of every datastore: the worst of each store's last runs counts.
+    '/admin/verify': [
+      { id: 'v-weekly', store: 'store-x', schedule: 'sat 03:00', 'last-run-state': 'OK', 'last-run-endtime': t - 2 * DAY, 'last-run-upid': `UPID:backup-x:0000A1B2:00C3D4E5:${(t - 2 * DAY - 900).toString(16).toUpperCase()}:verificationjob:store-x\\x3av-weekly:root@pam:` }
+    ],
+    '/admin/prune': [{ id: 'p-daily', store: 'store-x', schedule: 'daily', 'last-run-state': 'OK', 'last-run-endtime': t - 20 * 3600 }],
+    '/admin/gc': [{ store: 'store-x', schedule: 'daily', 'last-run-state': 'TASK ERROR: unable to access chunk store', 'last-run-endtime': t - 9 * 3600 }]
   }
 }

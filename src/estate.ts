@@ -2,18 +2,24 @@
 // Orca awareness) node networks and guest configs on their own slower cadence, since they are the
 // expensive part; concurrent callers share one refresh.
 //
+// Certificates, subscriptions, quorum and datastore job runs (health.ts) are read on the backup
+// cadence too, but in the background: a refresh never waits for them, it shows the last read.
+//
 // Everything is scoped to one saved configuration (connectionScope): a refresh still running for
 // a configuration that was replaced is aborted, and whatever it returns is never cached.
 import { connectionScope, type ConnectionConfig, type DiskUnknown, type EstateSnapshot, type Guest, type PluginSettings, type Task } from './model'
 import { attachBackups } from './proxmox/backups'
 import { refreshGuestDisks, withDiskUsage, type DiskEntry } from './proxmox/agent'
 import type { BackupScan, EstateSource, Inventory, MetricsScan, NetworkScan } from './proxmox/source'
+import { emptyHealth, HealthGate, jobsFromTasks, type HealthScan } from './proxmox/health'
 
 /** `fetchedAt`: the last attempt (paces the next); `scannedAt`: when `scan` was read. */
 type BackupCache = { scope: string; fetchedAt: number; scannedAt?: number; scan?: BackupScan; error?: string }
 type NetworkCache = { scope: string; fetchedAt: number; scan?: NetworkScan }
 type MetricsCache = { scope: string; fetchedAt: number; scan?: MetricsScan; tasks?: Task[] }
 type UpdatesCache = { scope: string; fetchedAt: number; hosts: Record<string, number> }
+/** `fetchedAt`: the last read started (paces the next); `readAt`: when `scan` last arrived. */
+type HealthCache = { scope: string; fetchedAt: number; readAt?: number; scan: HealthScan; error?: string }
 
 /** RRD history has a point a minute: reading it more often adds nothing. */
 const METRICS_EVERY_MS = 60 * 1000
@@ -30,6 +36,11 @@ export class EstateService {
   private network: NetworkCache | undefined
   private metrics: MetricsCache | undefined
   private updates: UpdatesCache | undefined
+  private health: HealthCache | undefined
+  /** The health read in flight, if any; refreshes never wait for it. */
+  private healthRead: Promise<void> | undefined
+  /** Refused health calls, not asked again for 6 h: for one scope. */
+  private gate: { scope: string; gate: HealthGate } | undefined
   private inflight: { scope: string; promise: Promise<EstateSnapshot> } | undefined
   private last: EstateSnapshot | undefined
   /** VM disk use from guest agents, per guest, and remotes that cannot answer: for one scope. */
@@ -43,7 +54,15 @@ export class EstateService {
   private generation = 0
   private abort = new AbortController()
 
-  constructor(private readonly now: () => number = Date.now) {}
+  constructor(
+    private readonly now: () => number = Date.now,
+    private readonly log: (text: string) => void = () => undefined
+  ) {}
+
+  /** Settles when the health read in flight (if any) has landed; for tests and shutdown. */
+  async whenHealthRead(): Promise<void> {
+    await this.healthRead
+  }
 
   /** The newest snapshot built, for showing beside an error. */
   get lastGood(): EstateSnapshot | undefined {
@@ -115,10 +134,80 @@ export class EstateService {
     this.network = undefined
     this.metrics = undefined
     this.updates = undefined
+    this.health = undefined
+    this.healthRead = undefined
+    this.gate = undefined
     this.disks = undefined
     this.seen = undefined
     this.last = undefined
     this.inflight = undefined
+  }
+
+  /**
+   * Starts a health read when one is due (the backup cadence) and none is in flight; never waited
+   * for. What it reads replaces what was read before, item by item: an item whose read failed for
+   * another reason keeps its last value.
+   */
+  private startHealth(source: EstateSource, inventory: Inventory, scope: string, force: boolean, settings: PluginSettings, generation: number, signal: AbortSignal): void {
+    if (!source.fetchHealth || this.healthRead) return
+    const prev = this.health?.scope === scope ? this.health : undefined
+    if (!force && prev && this.now() - prev.fetchedAt < settings.backupRefreshMinutes * 60 * 1000) return
+    if (this.gate?.scope !== scope) this.gate = { scope, gate: new HealthGate(() => this.now(), (text) => this.log(text)) }
+    const started = this.now()
+    this.health = { scope, fetchedAt: started, readAt: prev?.readAt, scan: prev?.scan ?? emptyHealth(), error: prev?.error }
+    const read = source
+      .fetchHealth(inventory, this.gate.gate, signal)
+      .then(
+        (scan) => {
+          if (generation !== this.generation) return
+          this.health = { scope, fetchedAt: started, readAt: this.now(), scan: mergeHealth(prev?.scan, scan) }
+        },
+        (error: unknown) => {
+          if (generation !== this.generation) return
+          const text = error instanceof Error ? error.message : String(error)
+          if (text !== prev?.error) this.log(`Certificates, subscriptions and quorum could not be read: ${text}`)
+          this.health = { scope, fetchedAt: started, readAt: prev?.readAt, scan: prev?.scan ?? emptyHealth(), error: text }
+        }
+      )
+      .finally(() => {
+        if (this.healthRead === read) this.healthRead = undefined
+      })
+    this.healthRead = read
+  }
+
+  /** The last health read onto the inventory; datastore jobs it lacks come from the task list. When it was read. */
+  private applyHealth(inventory: Inventory, scope: string, warnings: string[]): number | undefined {
+    const health = this.health?.scope === scope ? this.health : undefined
+    const scan = health?.scan
+    if (scan) warnings.push(...scan.warnings)
+    for (const host of inventory.hosts) {
+      const h = scan?.hosts[host.key]
+      if (h?.cert) {
+        if ('value' in h.cert) host.cert = h.cert.value
+        else host.certUnreadable = h.cert.unreadable
+      }
+      if (h?.subscription) {
+        if ('value' in h.subscription) host.subscription = h.subscription.value
+        else host.subscriptionUnreadable = h.subscription.unreadable
+      }
+    }
+    for (const remote of inventory.remotes) {
+      const q = scan?.remotes[remote.id]?.quorum
+      // A direct PVE reads its quorum with every inventory: that is fresher.
+      if (!q || remote.quorum || !remote.online) continue
+      if ('value' in q) remote.quorum = q.value
+      else remote.quorumUnreadable = q.unreadable
+    }
+    const fromTasks = jobsFromTasks(this.metrics?.scope === scope ? (this.metrics.tasks ?? []) : [])
+    for (const store of inventory.datastores) {
+      const read = scan?.datastores[store.key]?.jobs
+      const known = read && 'value' in read ? read.value : {}
+      const tasks = fromTasks[store.key] ?? {}
+      const jobs = { ...tasks, ...known }
+      if (Object.keys(jobs).length) store.jobs = jobs
+      else if (read && 'unreadable' in read) store.jobsUnreadable = read.unreadable
+    }
+    return health?.readAt
   }
 
   private async build(
@@ -137,6 +226,7 @@ export class EstateService {
     const inventory = await source.fetchInventory({ maxAgeSeconds: settings.refreshSeconds, signal })
     live()
     const warnings = [...inventory.warnings]
+    this.startHealth(source, inventory, scope, force, settings, generation, signal)
 
     const cached = this.backups?.scope === scope ? this.backups : undefined
     const due = force || !cached || this.now() - cached.fetchedAt >= settings.backupRefreshMinutes * 60 * 1000
@@ -265,6 +355,7 @@ export class EstateService {
       offlineRemotes,
       ...claims
     })
+    const healthAt = this.applyHealth(inventory, scope, warnings)
     const pbsRemotes = inventory.remotes.filter((r) => r.type === 'pbs')
     const snapshot: EstateSnapshot = {
       connectionId: scope,
@@ -290,10 +381,19 @@ export class EstateService {
       warnings,
       tasks: this.metrics?.tasks ?? []
     }
+    if (healthAt !== undefined) snapshot.healthAt = healthAt
     if (available && !complete) {
       snapshot.backups.incomplete = `Not every PBS datastore or namespace could be read${gaps.length ? ` (${gaps.slice(0, 3).join('; ')}${gaps.length > 3 ? '; …' : ''})` : ''}, so a guest without a backup found there is shown as unknown, not as never backed up.`
     }
     this.last = snapshot
     return snapshot
   }
+}
+
+/** A new health read over the last: each item's new reading wins; items not read again keep theirs. */
+export function mergeHealth(prev: HealthScan | undefined, next: HealthScan): HealthScan {
+  if (!prev) return next
+  const hosts: HealthScan['hosts'] = { ...prev.hosts }
+  for (const [key, value] of Object.entries(next.hosts)) hosts[key] = { ...prev.hosts[key], ...value }
+  return { hosts, remotes: { ...prev.remotes, ...next.remotes }, datastores: { ...prev.datastores, ...next.datastores }, warnings: next.warnings }
 }

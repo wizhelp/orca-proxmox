@@ -56,8 +56,25 @@ export function exampleExtras(now: number): Record<string, unknown> {
       task('pve-c', 'pve-c', 'vzdump', '411', t - 3 * HOUR, 310, 'OK'),
       task('pve-a', 'pve-a', 'vzshutdown', '431', t - 5 * HOUR, 12, 'OK'),
       task('pve-a', 'pve-a', 'vzstart', '431', t - 5 * HOUR + 30, 4, 'WARNINGS: 1'),
-      task('pve-b', 'pve-b', 'aptupdate', '', t - 8 * HOUR, 40, 'OK')
+      task('pve-b', 'pve-b', 'aptupdate', '', t - 8 * HOUR, 40, 'OK'),
+      // PBS datastore jobs: PDM passes on no job status, so the task list tells the last runs.
+      task('pbs-store', 'localhost', 'garbage_collection', 'main', t - 9 * HOUR, 420, 'OK', 'pbs', 'root@pam'),
+      task('pbs-store', 'localhost', 'prunejob', 'main:p-daily', t - 10 * HOUR, 30, 'OK', 'pbs', 'root@pam'),
+      task('pbs-store', 'localhost', 'verificationjob', 'main:v-weekly', t - 30 * HOUR, 1800, 'WARNINGS: 1', 'pbs', 'root@pam')
     ],
+    // Subscriptions of every remote's nodes, as PDM gathers them (no keys asked for here).
+    '/resources/subscription': [
+      { remote: 'pve-a', state: 'active', 'node-status': { 'pve-a': { status: 'active', level: 'Community', sockets: 1, 'next-due-date': '2027-05-01' } } },
+      { remote: 'pve-b', state: 'none', 'node-status': { 'pve-b': { status: 'notfound', level: 'None' } } },
+      { remote: 'pve-c', state: 'none', 'node-status': { 'pve-c': { status: 'notfound', level: 'None' } } },
+      { remote: 'pve-store', state: 'none', 'node-status': { 'pve-store': { status: 'expired', level: 'Basic', 'next-due-date': '2026-10-01' } } },
+      { remote: 'pbs-store', state: 'none', 'node-status': { localhost: { status: 'notfound', level: 'None' } } }
+    ],
+    // Single nodes: PVE lists no cluster entry, so there is no quorum to show.
+    '/pve/remotes/pve-a/cluster-status': [{ type: 'node', id: 'node/pve-a', name: 'pve-a', online: true, local: true, nodeid: 0 }],
+    '/pve/remotes/pve-b/cluster-status': [{ type: 'node', id: 'node/pve-b', name: 'pve-b', online: true, local: true, nodeid: 0 }],
+    '/pve/remotes/pve-c/cluster-status': [{ type: 'node', id: 'node/pve-c', name: 'pve-c', online: true, local: true, nodeid: 0 }],
+    '/pve/remotes/pve-store/cluster-status': [{ type: 'node', id: 'node/pve-store', name: 'pve-store', online: true, local: true, nodeid: 0 }],
     '/pve/remotes/pve-a/updates': {
       'remote-type': 'pve',
       status: 'success',

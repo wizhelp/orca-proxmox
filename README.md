@@ -175,6 +175,13 @@ What changed in each release, and what to do when upgrading, is in [CHANGELOG.md
 - **Tasks**: the newest tasks of every remote (starts, stops, backups, updates), failures in red
   with their error; filters for problems and backups.
 - **Tags and notes**: Proxmox tags on guests, with a tag filter; the notes of guests and nodes.
+- **Certificates, subscriptions, quorum and datastore jobs**: each PVE node's and PBS's API
+  certificate expiry (a warning under 30 days, red under 7), each node's subscription (active,
+  none, expired; informational), each PVE cluster's quorum, and each PBS datastore's last
+  verification, garbage collection and prune run (a failed one in red). Read on the backup scan
+  interval in the background, so a refresh never waits for them. What the connection cannot read
+  is said once, above the cards. See
+  [Certificates, subscriptions and quorum](#certificates-subscriptions-and-quorum).
 - **Warnings**: guest disks over 85 % (containers, and VMs whose guest agent reports their use), datastores over 80 % and storages over 85 %, with "full
   in ~N days" when the history shows a steady rise; pending package updates and version drift
   between hosts.
@@ -198,7 +205,8 @@ What changed in each release, and what to do when upgrading, is in [CHANGELOG.md
   background; pressing it opens the panel.
 - **Alerts**: Orca notifications when a remote goes offline, a running guest stops, a backup fails
   (when its task ends, also if it was seen running before), a backup goes stale, a disk, storage
-  or datastore is 90 % full (or will be within 3 days at the recent rate), or the connection
+  or datastore is 90 % full (or will be within 3 days at the recent rate), a node's or PBS's
+  certificate expires within 7 days, a PVE cluster loses quorum, or the connection
   itself (PDM, or a direct PVE or PBS) fails two refreshes in a row; with a notice when that
   connection, or a remote that was told unreachable, works again. Each is told once (outages
   after two consecutive refreshes), bundled when many come at once, and each kind can be muted
@@ -629,6 +637,35 @@ a device (`cat x > /dev/sda`), or `scp`/`rsync` to a node. Whether a guest is ru
 last refresh. A user-written expression that backtracks badly can be slow; Orca carries on as if
 the hook passed after 2 s. If the plugin's worker fails, Orca lets the command through (the hook
 does not fail closed, so a crashed plugin never blocks every agent).
+
+## Certificates, subscriptions and quorum
+
+Read with the tokens you already have, GET only, on the backup scan interval (5 minutes by
+default) and in the background: a refresh shows the last read and never waits for the next one.
+
+| Fact | Direct PVE | Direct PBS | Through PDM | Privilege it needs |
+|---|---|---|---|---|
+| Certificate expiry | `/nodes/{node}/certificates/info` | `/nodes/localhost/certificates/info` | not offered by PDM | `Sys.Audit` (in `PVEAuditor`, PBS `Audit`) |
+| Subscription | `/nodes/{node}/subscription` | `/nodes/localhost/subscription` | `/resources/subscription` | `Sys.Audit`; on PDM, `Resource.Audit` (in `Auditor`) |
+| Quorum | `/cluster/status` (already read) | - | `/pve/remotes/{remote}/cluster-status` | `Sys.Audit`; on PDM, `Resource.Audit` |
+| Verification, GC, prune runs | - | `/admin/verify`, `/admin/prune`, `/admin/gc` | from the task list | `Datastore.Audit` (in `Audit`, `DatastoreAudit`) |
+
+- **Through PDM** there is no certificate call for a remote, so certificate expiry shows only for
+  servers reached directly, or for the nodes an [enrich-only](#through-an-ssh-tunnel-enrich-only)
+  connection matches. PDM passes on no job status either: a datastore's last runs come from the
+  task list (the newest tasks only, so a weekly verification may not be seen).
+- **PBS before 3.3** has no `/admin/gc`; its garbage collection comes from the task list too.
+- A call the token may not make (403), or the API does not offer (404, 501), is shown once as
+  *not readable with the read-only token* or *not offered through this connection*, logged once,
+  and not asked again for 6 hours. The plugin never asks for more rights; the table above is what
+  a token needs to see each fact. A PBS token with only `DatastoreAudit` on `/datastore` sees
+  datastore jobs but no certificate or subscription.
+- Only the expiry date, the subscription's status, level and due date, the quorum and the jobs'
+  results are kept: never a subscription key or server id. The jobs' error texts are shown in the
+  panel but never put into *Copy for AI*.
+- Alerts: **Alert: certificate expiring** (`alertCertExpiring`, under 7 days, told once until it is
+  renewed) and **Alert: cluster quorum lost** (`alertQuorumLost`, two refreshes in a row), both
+  on by default and mutable. Subscriptions raise no alert.
 
 ## Limits
 

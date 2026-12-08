@@ -125,7 +125,37 @@ export type Remote = {
   backupSource?: boolean
   /** The name its own server uses (a cluster, node or host name), where the id differs from it. */
   alias?: string
+  /** A PVE cluster's quorum (a standalone node has none); read on the slow cadence (health.ts). */
+  quorum?: Quorum
+  /** Why the quorum is unknown: the read-only token may not read it, or the API does not offer it. */
+  quorumUnreadable?: Unreadable
 }
+
+// ---- health: certificates, subscriptions, quorum, datastore jobs (read on the backup cadence) ----
+
+/** Why a health fact is not shown: refused (403) or not offered by this API (404, 501). Asked again after 6 h. */
+export type Unreadable = 'no-permission' | 'unsupported'
+
+/** The TLS certificate the node's API serves: when it expires (epoch ms). */
+export type CertInfo = { notAfter: number }
+
+export type SubscriptionStatus = 'active' | 'none' | 'expired' | 'invalid'
+export type SubscriptionLevel = 'community' | 'basic' | 'standard' | 'premium'
+/** A node's subscription as its server reports it; never the key or server id. */
+export type Subscription = { status: SubscriptionStatus; level?: SubscriptionLevel; /** `YYYY-MM-DD`. */ nextDue?: string }
+
+export type Quorum = { quorate: boolean; /** Cluster members, when reported. */ nodes?: number }
+
+/** The last run of a datastore job (verification, garbage collection, prune). */
+export type JobRun = {
+  state: 'ok' | 'warning' | 'failed' | 'running'
+  /** When it ended (or started, while running), epoch ms. */
+  at: number
+  /** As the server reports it (`OK`, `WARNINGS: 1`, the error), capped; shown in the panel only. */
+  status?: string
+}
+
+export type DatastoreJobs = { verify?: JobRun; gc?: JobRun; prune?: JobRun }
 
 /** A PVE storage on a node (from /resources/list; `content` only where PDM reports it). */
 export type Storage = {
@@ -190,6 +220,12 @@ export type Host = {
   storages?: Storage[]
   /** Pending package updates as PDM last saw them; absent when PDM has not checked. */
   pendingUpdates?: number
+  /** The API's TLS certificate, read on the slow cadence; `certUnreadable` says why it is absent. */
+  cert?: CertInfo
+  certUnreadable?: Unreadable
+  /** The node's subscription, read on the slow cadence; informational. */
+  subscription?: Subscription
+  subscriptionUnreadable?: Unreadable
 }
 
 export type GuestType = 'qemu' | 'lxc'
@@ -259,6 +295,9 @@ export type Datastore = {
   maintenance?: string
   /** Used share (0..1) over the last day, about every 30 minutes; null where nothing was recorded. */
   usageHistory?: (number | null)[]
+  /** The last verification, garbage collection and prune runs, read on the slow cadence or from tasks. */
+  jobs?: DatastoreJobs
+  jobsUnreadable?: Unreadable
 }
 
 export type BackupSummary = {
@@ -319,6 +358,8 @@ export type EstateSnapshot = {
   pdmUrl?: string
   /** Orca hosts, bots and workspaces and where they run in this estate; absent when turned off. */
   orca?: OrcaView
+  /** When certificates, subscriptions, quorum and datastore jobs were last read (epoch ms). */
+  healthAt?: number
 }
 
 // ---- Orca awareness ----
@@ -436,6 +477,10 @@ export type PluginSettings = {
   alertConnectionDown: boolean
   /** Notify when the connection or a remote that was told down works again. */
   alertBackOnline: boolean
+  /** Notify when a node's or PBS's certificate expires within 7 days. */
+  alertCertExpiring: boolean
+  /** Notify when a PVE cluster loses quorum. */
+  alertQuorumLost: boolean
 }
 
 export const DEFAULT_SETTINGS: PluginSettings = {
@@ -451,7 +496,9 @@ export const DEFAULT_SETTINGS: PluginSettings = {
   alertBackupStale: true,
   alertDiskFull: true,
   alertConnectionDown: true,
-  alertBackOnline: true
+  alertBackOnline: true,
+  alertCertExpiring: true,
+  alertQuorumLost: true
 }
 
 // ---- formatting, shared by the panel and tests ----

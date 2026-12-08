@@ -6,7 +6,7 @@ import { writeFileSync } from 'node:fs'
 import { mixedEstate } from '../../test/fixtures/estate'
 import { RENAMED_AT } from '../../test/fixtures/recorded-pdm-renamed'
 
-const TIME_KEYS = /^(fetchedAt|lastBackup|start|end|until|lastActivityAt)$/
+const TIME_KEYS = /^(fetchedAt|lastBackup|start|end|until|lastActivityAt|notAfter|at|healthAt)$/
 function shift<T>(value: T, delta: number): T {
   const walk = (v: unknown, key = ''): unknown => {
     if (typeof v === 'number' && TIME_KEYS.test(key) && v > 1e12) return v + delta
