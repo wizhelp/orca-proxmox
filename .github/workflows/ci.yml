@@ -1,0 +1,115 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The Orca whose CLI runs types, test and validate. Its typings and its `orca/testing` shim are
+  # the ones the plugin is checked against. To move on: change both lines (the checksum is the
+  # sha256 of orca-ide_<version>_amd64.deb on https://github.com/stablyai/orca/releases).
+  ORCA_VERSION: 1.4.299
+  ORCA_DEB_SHA256: f192276f79c9154125fa810aee690680ddc9984d67ac60377cc6c01ae69aa3f3
+
+jobs:
+  orca-cli:
+    name: Orca CLI
+    runs-on: ubuntu-latest
+    steps:
+      - name: Restore
+        id: cache
+        uses: actions/cache@v6
+        with:
+          path: orca-cli.tgz
+          key: orca-cli-${{ env.ORCA_VERSION }}-${{ env.ORCA_DEB_SHA256 }}
+
+      # Orca publishes no CLI-only package for every OS, but its CLI is plain JavaScript run by
+      # Node: the Linux package's copy runs on macOS and Windows too. Keep only what
+      # `orca plugin types|test|validate` needs (about 30 MB packed, from a 200 MB package).
+      - name: Download and unpack
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o orca.deb \
+            "https://github.com/stablyai/orca/releases/download/v${ORCA_VERSION}/orca-ide_${ORCA_VERSION}_amd64.deb"
+          echo "${ORCA_DEB_SHA256}  orca.deb" | sha256sum -c -
+          dpkg-deb -x orca.deb deb
+          from=deb/opt/Orca/resources
+          to=cli/resources
+          mkdir -p "$to/app.asar.unpacked/resources"
+          cp -R "$from/plugins" "$from/node_modules" "$to/"
+          cp -R "$from/app.asar.unpacked/out" "$to/app.asar.unpacked/"
+          rm -rf "$to/app.asar.unpacked/out/renderer" "$to/app.asar.unpacked/out/mobile-web"
+          cp -R "$from/app.asar.unpacked/resources/plugins" "$to/app.asar.unpacked/resources/"
+          tar czf orca-cli.tgz -C cli resources
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: orca-cli
+          path: orca-cli.tgz
+          retention-days: 1
+
+  check:
+    name: Check (${{ matrix.os }})
+    needs: orca-cli
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: orca-cli
+          path: ${{ runner.temp }}/orca
+
+      - name: Put orca on PATH
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/orca"
+          tar xzf orca-cli.tgz
+          cli="$PWD/resources/app.asar.unpacked/out/cli/index.js"
+          mkdir -p bin
+          if [ "$RUNNER_OS" = Windows ]; then
+            printf '@node "%s" %%*\r\n' "$(cygpath -w "$cli")" > bin/orca.cmd
+            cygpath -w "$PWD/bin" >> "$GITHUB_PATH"
+          else
+            printf '#!/bin/sh\nexec node "%s" "$@"\n' "$cli" > bin/orca
+            chmod +x bin/orca
+            echo "$PWD/bin" >> "$GITHUB_PATH"
+          fi
+
+      - run: orca --version
+      - run: npm ci
+      - run: npm run types
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run validate
+
+      # Nothing above may write into the tree (tsc emitting .js next to the sources, for one).
+      - name: Tree unchanged
+        shell: bash
+        run: |
+          changes=$(git status --porcelain)
+          if [ -n "$changes" ]; then
+            echo "$changes"
+            echo "::error::The checks wrote files into the working tree."
+            exit 1
+          fi

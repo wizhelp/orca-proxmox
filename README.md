@@ -616,13 +616,16 @@ those have no drag and drop.
 
 ```sh
 npm install                 # TypeScript and Node typings, for type-checking only
-orca plugin types .         # writes .orca/types (also done by dev load/watch)
-npx tsc -p .                # type-check
-orca plugin test . --json   # unit tests: recorded PDM answers, a loopback TLS server for pinning
+npm run typecheck           # writes .orca/types (orca plugin types .), then tsc; emits nothing
+npm test                    # orca plugin test . --json: recorded PDM answers, a loopback TLS server
+npm run validate            # orca plugin validate . --json: the manifest as Orca loads it
 npm run harness             # the panel in a browser with recorded data, to see and drag it;
                             # /listing.html?shot=1|2|3|cover|icon renders the marketplace images
 orca plugin dev watch .     # load into Orca (asks you to approve its access first)
 ```
+
+CI (`.github/workflows/ci.yml`) runs types, typecheck, test and validate on macOS, Linux and
+Windows, with the orca CLI from a pinned Orca release (`ORCA_VERSION` there).
 
 Tests never contact a real server or run the orca CLI. `test/fixtures/recorded-pdm.ts` and
 `recorded-pdm-renamed.ts` hold answers recorded from a real PDM 1.1.10 (scrubbed of public
