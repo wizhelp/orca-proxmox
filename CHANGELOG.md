@@ -3,7 +3,22 @@
 Releases are tagged `vX.Y.Z`. Earlier releases are summarised in the Status table of
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
-## Unreleased
+## 0.8.0
+
+### Upgrading
+
+- **Needs Orca 1.4.259 or newer** (`engines.orca`), for the automation, workspace and agent calls
+  the new features use.
+- **Orca asks you to approve the plugin again**: it now asks for `workspace:read` (find a
+  workspace by name, list workspaces for alert agents), `agent:launch` (start an alert agent) and
+  `automation:read` / `automation:write` (the daily report's one automation). Until you approve,
+  those features notify once and do nothing; everything else works as before.
+- **Off by default**: the command guard (`commandGuard`), alert agents (`alertAgent`) and the
+  daily estate report (`dailyReport`). Nothing new runs or starts an agent until you turn it on.
+- **On by default**: the estate file for agents (`estateFile`), `estate.md` and `estate.json` in
+  the plugin's own folder on this machine. It holds no addresses, host names, URLs, paths, token
+  ids or secrets; turn it off under Settings → Plugins → Proxmox and the files are removed. The
+  new alerts *certificate expiring* and *cluster quorum lost* are on by default too, and mutable.
 
 ### Added
 
