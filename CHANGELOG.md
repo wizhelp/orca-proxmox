@@ -22,6 +22,17 @@ Releases are tagged `vX.Y.Z`. Earlier releases are summarised in the Status tabl
   under 7 days) and `alertQuorumLost` (**Alert: cluster quorum lost**). A call the token may not
   make is shown once and not asked again for 6 hours. See the README's *Certificates,
   subscriptions and quorum* for the endpoints and privileges.
+- **Estate file and skill for bots and agents**, and an opt-in **daily estate report**: the
+  background refresh writes the estate without addresses to `estate.md` and `estate.json`
+  (versioned schema, `staleness`, problems first; mode 0600, atomic) in the plugin's own folder,
+  on by default (`estateFile`, Settings → Plugins → Proxmox), with the palette command **Proxmox:
+  Show where the estate file is** and the skill `skills/proxmox-estate/SKILL.md`. **Daily estate
+  report** (`dailyReport`, off by default; `dailyReportTime`, `dailyReportAgent`,
+  `dailyReportWorkspace`) keeps one Orca automation that has an agent write a short, read-only
+  health summary; its runs show in Orca's Automations. Needs Orca 1.4.259 or newer
+  (`engines.orca` raised for the `automation:*` capabilities) and asks for `workspace:read`,
+  `automation:read` and `automation:write`, so Orca asks you to approve the plugin again. See
+  [For bots and agents](README.md#for-bots-and-agents).
 
 ## 0.7.0
 

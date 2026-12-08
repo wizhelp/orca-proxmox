@@ -33,7 +33,7 @@
     }
   ],
   "engines": {
-    "orca": ">=1.4.248"
+    "orca": ">=1.4.259"
   },
   "execution": "trusted-worker",
   "pluginApi": 1,
@@ -196,6 +196,46 @@
         "multiline": true,
         "maxLength": 10000,
         "default": "# One rule per line: \"name: regular expression\", tested on each command after sudo, env, paths,\n# quotes and \"bash -c\" are taken off (e.g. \"qm destroy 101 --purge\"). \"[nodes]\" after the name:\n# only on a Proxmox node. A group named \"running\" holds a VMID: the rule applies unless that\n# guest is known to be stopped. Put # before a rule to turn it off. Empty this field, or run\n# \"Proxmox: Reset the command guard rules\", to get the defaults back.\nguest-destroy: ^(qm|pct) destroy\\b\nguest-stop: ^(qm|pct) (stop|shutdown|reboot|reset|suspend)\\b(.*? (?<running>\\d+)\\b)?\nguest-delete-option: ^(qm|pct) set\\b.* --?delete\\b\nguest-unlink-disk: ^qm (disk )?unlink\\b\nguest-restore-over: ^(qmrestore|pct restore)\\b.* --force\\b\nstorage-free: ^pvesm (free|remove)\\b\nbackup-remove: ^(rm|unlink|shred)\\b.* \\S*vzdump-(qemu|lxc|openvz)-\nbackup-forget: ^proxmox-backup-client (forget|prune|snapshot forget)\\b\nzfs-destroy: ^zfs destroy\\b\nzpool-destroy: ^zpool (destroy|labelclear)\\b\nlvm-remove: ^(lvm )?(lvremove|vgremove|pvremove)\\b\nwipefs: ^wipefs\\b.* (-[a-zA-Z]*[ao][a-zA-Z]*|--all|--offset)\\b\nmkfs-device: ^(mkfs(\\.\\S+)?|mke2fs|mkswap|mkdosfs|mkntfs)\\b.* /dev/\\S\ndd-device: ^dd\\b.* of=/dev/(sd|hd|vd|xvd|nvme|mmcblk|zd|dm-|md|mapper/|disk/|pve/|rbd|zvol/)\npve-config-remove: ^(rm|shred|unlink|truncate)\\b.* /(etc/pve|var/lib/pve-cluster)(/|\\s|$)\nstore-remove: ^rm\\b(?=.* (-\\w*[rR]\\w*|--recursive)( |$)).* /(var/lib/vz|mnt/datastore|mnt/pve|var/lib/proxmox-backup|etc/proxmox-backup)(/|\\s|$)\nnode-power [nodes]: ^(reboot|poweroff|halt|shutdown)\\b|^systemctl\\b.* (reboot|poweroff|halt|kexec|soft-reboot)\\b|^(init|telinit) [06]$\ncluster-node: ^pvecm (delnode|expected)\\b\nceph-destroy: ^(pveceph (pool|osd|mon|mgr|mds|fs) (destroy|delete)|ceph osd (purge|destroy|rm)|ceph (osd )?pool (delete|rm))\\b\npbs-datastore-remove: ^proxmox-backup-manager datastore (remove|delete|rm)\\b\napi-delete: ^pvesh delete\\b\napi-power: ^pvesh (create|set) \\S*/nodes/[^/ ]+/((qemu|lxc)/(?<running>\\d+)/status/(stop|shutdown|reboot|reset|suspend)|status( |$))\nhttp-delete: ^(curl\\b(?=.* (-X ?|--request[ =]?)(DELETE|delete)\\b)|wget\\b(?=.* --method[ =]?(DELETE|delete)\\b)|https?\\b(?=.* (DELETE|delete) ))(?=.*:(8006|8007|8443)\\b)\nhttp-power: ^curl\\b(?=.*:(8006|8443)\\b).*/(qemu|lxc)/(?<running>\\d+)/status/(stop|shutdown|reboot|reset|suspend)\\b"
+      },
+      {
+        "key": "estateFile",
+        "title": "Estate file for agents",
+        "description": "On each background refresh, write the estate without addresses (estate.md and estate.json) to a folder on this machine that Orca's bots and agents can read; \"Proxmox: Show where the estate file is\" prints it. No addresses, tokens or secrets. Off: the files are removed.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "dailyReport",
+        "title": "Daily estate report",
+        "description": "Create one Orca automation that starts an agent once a day to read the estate file and write a short, read-only health summary (problems first). Its runs show in Orca's Automations. Off: the automation is deleted.",
+        "type": "boolean",
+        "default": false
+      },
+      {
+        "key": "dailyReportTime",
+        "title": "Daily report: time",
+        "description": "Local time of the daily report, HH:MM (24-hour).",
+        "type": "string",
+        "default": "08:00",
+        "maxLength": 5,
+        "placeholder": "08:00"
+      },
+      {
+        "key": "dailyReportAgent",
+        "title": "Daily report: agent",
+        "description": "The Orca agent that writes the report, by its id (claude, codex, ...).",
+        "type": "string",
+        "default": "claude",
+        "maxLength": 32,
+        "placeholder": "claude"
+      },
+      {
+        "key": "dailyReportWorkspace",
+        "title": "Daily report: workspace",
+        "description": "The Orca workspace the report runs in, by name or id. Empty: the workspace that is open when the report is turned on.",
+        "type": "string",
+        "default": "",
+        "maxLength": 200
       }
     ],
     "commands": [
@@ -214,6 +254,10 @@
       {
         "id": "proxmox.resetCommandGuardRules",
         "title": "Proxmox: Reset the command guard rules"
+      },
+      {
+        "id": "proxmox.estateFilePath",
+        "title": "Proxmox: Show where the estate file is"
       }
     ],
     "hooks": [
@@ -243,6 +287,15 @@
     },
     {
       "kind": "notifications:show"
+    },
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "automation:read"
+    },
+    {
+      "kind": "automation:write"
     }
   ]
 }
