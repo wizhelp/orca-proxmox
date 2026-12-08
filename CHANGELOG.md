@@ -3,6 +3,18 @@
 Releases are tagged `vX.Y.Z`. Earlier releases are summarised in the Status table of
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
+## Unreleased
+
+### Added
+
+- **Command guard** (opt-in, off by default): `agent.tool.before` hook that refuses a shell
+  command an agent in Orca is about to run when it would destroy or disrupt a Proxmox node or
+  guest (`qm destroy`, `zfs destroy`, `rm -rf /etc/pve`, a node reboot, `pvesh delete`, an API
+  `DELETE` …), on a node or guest the plugin knows or sent to one over `ssh`. Stops Claude Code;
+  other agents are logged and notified. New settings `commandGuard`, `commandGuardMode` (block or
+  warn only), `commandGuardEverywhere` and `commandGuardRules` (editable, with the palette command
+  **Proxmox: Reset the command guard rules**). See [README](README.md#command-guard).
+
 ## 0.7.0
 
 ### Upgrading

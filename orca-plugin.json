@@ -144,6 +144,44 @@
         "description": "Notify when the connection, or a remote that was alerted as unreachable, works again.",
         "type": "boolean",
         "default": true
+      },
+      {
+        "key": "commandGuard",
+        "title": "Command guard: stop destructive Proxmox commands",
+        "description": "Refuse a shell command an AI agent in Orca is about to run when it would destroy or disrupt a Proxmox node or guest (qm destroy, zfs destroy, rm -rf /etc/pve, a node reboot, an API DELETE, …), and the agent runs on a node or guest the plugin knows (see Show where Orca runs) or the command goes to one (ssh, pvesh, curl). Claude Code waits for the answer and is stopped; other agents only report their commands, so they are logged and notified but not stopped. A guard against mistakes, not a sandbox: Proxmox permissions stay the real limit. Every block is logged and notified.",
+        "type": "boolean",
+        "default": false
+      },
+      {
+        "key": "commandGuardMode",
+        "title": "Command guard: when a rule matches",
+        "description": "Block the command and tell the agent why, or only log and notify and let it run (to try the rules first).",
+        "type": "string",
+        "enum": [
+          "block",
+          "warn"
+        ],
+        "enumLabels": [
+          "Block it",
+          "Warn only (log and notify)"
+        ],
+        "default": "block"
+      },
+      {
+        "key": "commandGuardEverywhere",
+        "title": "Command guard: also on machines not known as Proxmox",
+        "description": "Off: only commands that run on, or are sent to, a node, guest or Proxmox server the plugin knows are checked. On: every agent shell command is checked, wherever it runs (rules marked [nodes] still need a known node).",
+        "type": "boolean",
+        "default": false
+      },
+      {
+        "key": "commandGuardRules",
+        "title": "Command guard rules",
+        "description": "One rule per line, \"name: regular expression\", tested on each command once sudo, env, paths, quotes and bash -c are taken off. Put # before a rule to turn it off. Empty the field, or run \"Proxmox: Reset the command guard rules\", to get the defaults back.",
+        "type": "string",
+        "multiline": true,
+        "maxLength": 10000,
+        "default": "# One rule per line: \"name: regular expression\", tested on each command after sudo, env, paths,\n# quotes and \"bash -c\" are taken off (e.g. \"qm destroy 101 --purge\"). \"[nodes]\" after the name:\n# only on a Proxmox node. A group named \"running\" holds a VMID: the rule applies unless that\n# guest is known to be stopped. Put # before a rule to turn it off. Empty this field, or run\n# \"Proxmox: Reset the command guard rules\", to get the defaults back.\nguest-destroy: ^(qm|pct) destroy\\b\nguest-stop: ^(qm|pct) (stop|shutdown|reboot|reset|suspend)\\b(.*? (?<running>\\d+)\\b)?\nguest-delete-option: ^(qm|pct) set\\b.* --?delete\\b\nguest-unlink-disk: ^qm (disk )?unlink\\b\nguest-restore-over: ^(qmrestore|pct restore)\\b.* --force\\b\nstorage-free: ^pvesm (free|remove)\\b\nbackup-remove: ^(rm|unlink|shred)\\b.* \\S*vzdump-(qemu|lxc|openvz)-\nbackup-forget: ^proxmox-backup-client (forget|prune|snapshot forget)\\b\nzfs-destroy: ^zfs destroy\\b\nzpool-destroy: ^zpool (destroy|labelclear)\\b\nlvm-remove: ^(lvm )?(lvremove|vgremove|pvremove)\\b\nwipefs: ^wipefs\\b.* (-[a-zA-Z]*[ao][a-zA-Z]*|--all|--offset)\\b\nmkfs-device: ^(mkfs(\\.\\S+)?|mke2fs|mkswap|mkdosfs|mkntfs)\\b.* /dev/\\S\ndd-device: ^dd\\b.* of=/dev/(sd|hd|vd|xvd|nvme|mmcblk|zd|dm-|md|mapper/|disk/|pve/|rbd|zvol/)\npve-config-remove: ^(rm|shred|unlink|truncate)\\b.* /(etc/pve|var/lib/pve-cluster)(/|\\s|$)\nstore-remove: ^rm\\b(?=.* (-\\w*[rR]\\w*|--recursive)( |$)).* /(var/lib/vz|mnt/datastore|mnt/pve|var/lib/proxmox-backup|etc/proxmox-backup)(/|\\s|$)\nnode-power [nodes]: ^(reboot|poweroff|halt|shutdown)\\b|^systemctl\\b.* (reboot|poweroff|halt|kexec|soft-reboot)\\b|^(init|telinit) [06]$\ncluster-node: ^pvecm (delnode|expected)\\b\nceph-destroy: ^(pveceph (pool|osd|mon|mgr|mds|fs) (destroy|delete)|ceph osd (purge|destroy|rm)|ceph (osd )?pool (delete|rm))\\b\npbs-datastore-remove: ^proxmox-backup-manager datastore (remove|delete|rm)\\b\napi-delete: ^pvesh delete\\b\napi-power: ^pvesh (create|set) \\S*/nodes/[^/ ]+/((qemu|lxc)/(?<running>\\d+)/status/(stop|shutdown|reboot|reset|suspend)|status( |$))\nhttp-delete: ^(curl\\b(?=.* (-X ?|--request[ =]?)(DELETE|delete)\\b)|wget\\b(?=.* --method[ =]?(DELETE|delete)\\b)|https?\\b(?=.* (DELETE|delete) ))(?=.*:(8006|8007|8443)\\b)\nhttp-power: ^curl\\b(?=.*:(8006|8443)\\b).*/(qemu|lxc)/(?<running>\\d+)/status/(stop|shutdown|reboot|reset|suspend)\\b"
       }
     ],
     "commands": [
@@ -158,6 +196,15 @@
       {
         "id": "proxmox.adoptLegacySecret",
         "title": "Proxmox: Use the token secret saved by an older version"
+      },
+      {
+        "id": "proxmox.resetCommandGuardRules",
+        "title": "Proxmox: Reset the command guard rules"
+      }
+    ],
+    "hooks": [
+      {
+        "event": "agent.tool.before"
       }
     ],
     "statusBarItems": [

@@ -42,6 +42,7 @@ import { outboundSnapshot, redactDeep, scrubLine } from './scrub'
 import { fileVault, keyFile, memoryVault, type Binding, type Vault } from './vault'
 import { cleanupText, importFile, takeImport, type ImportedConnection } from './importer'
 import { SetupService } from './setup/service'
+import { startCommandGuard } from './guard/service'
 import { lookup } from 'node:dns/promises'
 import type { AlertState } from './features/alerts'
 import type { JsonValue } from 'orca/worker'
@@ -342,6 +343,13 @@ export default function activate(orca: OrcaWorkerApi): void {
   /** Only the known secret values replaced: for text that must stay exact, like file paths. */
   const maskKnown = (text: string) => [...knownSecrets].reduce((out, secret) => (secret.length >= 4 ? out.split(secret).join('[redacted]') : out), text)
   const sealer = () => (vault ??= fileVault())
+  /** The opt-in command guard (src/guard): the agent.tool.before hook. */
+  const guard = startCommandGuard(orca, {
+    log,
+    scrub: (text, max) => scrubLine(text, knownSecrets, max),
+    now: () => clock(),
+    refresh: () => void loadEstate(false).catch(() => undefined)
+  })
 
   /** Secret issues already logged (keyring entry and issue): each once per worker, not per refresh or config.get. */
   const loggedIssues = new Set<string>()
@@ -1004,6 +1012,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       // Only the current configuration's estate becomes the terminal action's target.
       if (started === generation) {
         latest = built
+        guard.estate(built, list)
         const revision = estateRevision(built)
         if (revisions.at(-1) !== revision && revisions.push(revision) > 8) revisions.shift()
       }
