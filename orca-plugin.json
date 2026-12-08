@@ -123,6 +123,27 @@
         "description": "Notify when a guest's newest backup becomes older than the backup age warning.",
         "type": "boolean",
         "default": true
+      },
+      {
+        "key": "alertDiskFull",
+        "title": "Alert: disk almost full",
+        "description": "Notify when a guest disk, node storage, root disk or PBS datastore is 90 % full, or will be full within 3 days at the recent rate (two refreshes in a row).",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "alertConnectionDown",
+        "title": "Alert: connection down",
+        "description": "Notify when refreshes from the connection itself (PDM, or a direct PVE or PBS) fail twice in a row, with why.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "alertBackOnline",
+        "title": "Alert: back online",
+        "description": "Notify when the connection, or a remote that was alerted as unreachable, works again.",
+        "type": "boolean",
+        "default": true
       }
     ],
     "commands": [

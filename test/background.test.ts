@@ -1,7 +1,7 @@
 // The background loop (status bar, alerts), the terminal plan and the worker's terminal and
 // open-panel actions, with the orca CLI and the host faked.
 import { afterEach, assert, mockHost, mountWorker, test, type TestWorker } from 'orca/testing'
-import { Background, type BackgroundDeps } from '../src/background'
+import { Background, FailureLog, type BackgroundDeps } from '../src/background'
 import { DEFAULT_SETTINGS, type EstateResponse, type EstateSnapshot } from '../src/model'
 import { switchArgs, terminalPlan, worktreeSelector } from '../src/orca/terminal'
 import { cardOffer, estateRevision } from '../src/presence'
@@ -13,7 +13,7 @@ import { RENAMED_AT } from './fixtures/recorded-pdm-renamed'
 
 const clone = (s: EstateSnapshot): EstateSnapshot => JSON.parse(JSON.stringify(s))
 
-function fakeDeps(answers: EstateResponse[], settings = DEFAULT_SETTINGS) {
+function fakeDeps(answers: EstateResponse[], settings = DEFAULT_SETTINGS, now = () => 0) {
   const bar: { text: string; tone: string; visible: boolean }[] = []
   const told: string[] = []
   let state: unknown = null
@@ -24,7 +24,8 @@ function fakeDeps(answers: EstateResponse[], settings = DEFAULT_SETTINGS) {
     notify: async (title) => void told.push(title),
     readState: async () => state as never,
     writeState: async (s) => void (state = s),
-    log: () => undefined
+    log: () => undefined,
+    now: () => now()
   }
   return { deps, bar, told }
 }
@@ -94,6 +95,114 @@ test('a backup seen running and then failed is told once; another configuration 
   const loop = new Background(deps)
   for (let i = 0; i < 5; i++) await loop.tick()
   assert.equal(told.length, 2, 'two UPIDs, two alerts; none for the new baseline')
+})
+
+const failure = (kind: 'unreachable' | 'timeout' | 'tls' | 'auth' | 'not-configured', message = 'Cannot reach pdm:8443'): EstateResponse => ({ state: 'error', refreshSeconds: 30, error: { kind, message } })
+
+test('while the connection is unreachable the loop backs off: 30 s, 1, 2, 5, 10 min; success, wake and reset end it', async () => {
+  const snap = await renamedEstate()
+  const ok = (t: number): EstateResponse => ({ state: 'ok', snapshot: { ...clone(snap), fetchedAt: t }, refreshSeconds: 30 })
+  const answers = [...Array.from({ length: 6 }, () => failure('unreachable')), ok(1), failure('timeout'), failure('tls'), failure('auth')]
+  const { deps } = fakeDeps(answers)
+  const loop = new Background(deps)
+  assert.equal(loop.delaySeconds(30), 30)
+  const delays: number[] = []
+  for (let i = 0; i < 6; i++) {
+    await loop.tick()
+    delays.push(loop.delaySeconds(30))
+  }
+  assert.deepEqual(delays, [30, 60, 120, 300, 600, 600])
+  // A longer refresh interval is never shortened by the backoff.
+  assert.equal(loop.delaySeconds(900), 900)
+  await loop.tick()
+  assert.equal(loop.delaySeconds(30), 30, 'a refresh that works ends it')
+  await loop.tick()
+  await loop.tick()
+  assert.equal(loop.delaySeconds(30), 60, 'timeouts and TLS failures back off too')
+  assert.equal(loop.wake(), true, 'the panel opened: back to the interval')
+  assert.equal(loop.delaySeconds(30), 30)
+  assert.equal(loop.wake(), false)
+  await loop.tick()
+  assert.equal(loop.delaySeconds(30), 30, 'a rejected token does not get better by waiting')
+  const again = new Background(fakeDeps([failure('unreachable'), failure('unreachable')]).deps)
+  await again.tick()
+  await again.tick()
+  again.reset()
+  assert.equal(again.delaySeconds(30), 30, 'a new configuration starts at the interval')
+})
+
+test('the connection down is told after two failed refreshes, once, and back online with how long', async () => {
+  const snap = await renamedEstate()
+  let clock = 0
+  const ok = (t: number): EstateResponse => ({ state: 'ok', snapshot: { ...clone(snap), fetchedAt: t }, refreshSeconds: 30 })
+  const { deps, told } = fakeDeps([ok(1), failure('unreachable'), ok(2), failure('unreachable'), failure('unreachable'), failure('timeout'), ok(3), ok(4)], DEFAULT_SETTINGS, () => clock)
+  const loop = new Background(deps)
+  for (let i = 0; i < 3; i++) await loop.tick()
+  assert.deepEqual(told, [], 'one failure between good refreshes is a blip')
+  clock = 60_000
+  await loop.tick()
+  await loop.tick()
+  assert.deepEqual(told, ['Proxmox connection down'])
+  await loop.tick()
+  assert.equal(told.length, 1, 'told once, whatever the next failure says')
+  clock = 60_000 + 7 * 60_000
+  await loop.tick()
+  assert.deepEqual(told, ['Proxmox connection down', 'Proxmox connection back'])
+  await loop.tick()
+  assert.equal(told.length, 2)
+})
+
+test('connection alerts: muted, not for a missing setup, and not across a change of configuration', async () => {
+  const snap = await renamedEstate()
+  const ok = (t: number): EstateResponse => ({ state: 'ok', snapshot: { ...clone(snap), fetchedAt: t }, refreshSeconds: 30 })
+  const muted = fakeDeps([failure('unreachable'), failure('unreachable'), ok(1)], { ...DEFAULT_SETTINGS, alertConnectionDown: false })
+  const a = new Background(muted.deps)
+  for (let i = 0; i < 3; i++) await a.tick()
+  assert.deepEqual(muted.told, [])
+  const noBack = fakeDeps([failure('unreachable'), failure('unreachable'), ok(1)], { ...DEFAULT_SETTINGS, alertBackOnline: false })
+  const b = new Background(noBack.deps)
+  for (let i = 0; i < 3; i++) await b.tick()
+  assert.deepEqual(noBack.told, ['Proxmox connection down'])
+  const setup = fakeDeps([failure('not-configured', 'No token secret is stored'), failure('not-configured', 'No token secret is stored')])
+  const c = new Background(setup.deps)
+  for (let i = 0; i < 2; i++) await c.tick()
+  assert.deepEqual(setup.told, [], 'the panel asks for the secret; that is not an outage')
+  // A refresh that was running when the configuration changed counts for nothing.
+  let release: (r: EstateResponse) => void = () => undefined
+  const slow = fakeDeps([])
+  let calls = 0
+  slow.deps.load = () => (calls++ === 0 ? Promise.resolve(failure('unreachable')) : new Promise((r) => (release = r)))
+  const d = new Background(slow.deps)
+  await d.tick()
+  const pending = d.tick()
+  await new Promise((r) => setImmediate(r))
+  d.reset()
+  release(failure('unreachable'))
+  await pending
+  assert.equal(d.delaySeconds(30), 30, 'the stale failure neither backs off')
+  assert.deepEqual(slow.told, [], 'nor counts toward an alert')
+})
+
+test('a refresh failure is logged when it starts or changes, and once when it works again', () => {
+  const lines: string[] = []
+  let now = 0
+  const log = new FailureLog((l) => lines.push(l), () => now)
+  const down = { kind: 'unreachable' as const, message: 'No route to the network of pdm:8443 (ENETUNREACH)', hint: 'Is the VPN on?' }
+  log.failed('s', 'https://pdm:8443', down)
+  log.failed('s', 'https://pdm:8443', down)
+  log.failed('s', 'https://pdm:8443', down)
+  assert.deepEqual(lines, ['Refresh from https://pdm:8443 failed: unreachable: No route to the network of pdm:8443 (ENETUNREACH) (Is the VPN on?)'])
+  log.failed('s', 'https://pdm:8443', { kind: 'timeout', message: 'Timed out connecting to pdm:8443' })
+  assert.equal(lines.length, 2)
+  assert.equal(lines[1], 'Refresh from https://pdm:8443 failed: timeout: Timed out connecting to pdm:8443')
+  now = 12 * 60_000
+  log.ok('s', 'https://pdm:8443')
+  log.ok('s', 'https://pdm:8443')
+  assert.deepEqual(lines.slice(2), ['Refresh from https://pdm:8443 works again, after failing for 12 min'])
+  log.failed('s', 'https://pdm:8443', down)
+  log.clear()
+  log.ok('s', 'https://pdm:8443')
+  assert.equal(lines.length, 4, 'after a configuration change there is nothing to recover from')
 })
 
 test('a terminal opens in the Orca server’s workspace, else with ssh', async () => {

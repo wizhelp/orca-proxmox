@@ -2,7 +2,7 @@
 // line, on the example estate.
 import { assert, test } from 'orca/testing'
 import type { EstateSnapshot } from '../src/model'
-import { bundle, detectAlerts, EMPTY_ALERT_STATE } from '../src/features/alerts'
+import { bundle, connectionFailed, connectionRecovered, detectAlerts, duration, EMPTY_ALERT_STATE } from '../src/features/alerts'
 import { capacities, diskWarnings, fullInDays, placeVm } from '../src/features/capacity'
 import { estateMarkdown, statusLine, taskLabel, versionDrift } from '../src/features/insights'
 import { guestSsh, hostSsh, isPrivate, pdmLink, proxmoxLink, webBase } from '../src/features/links'
@@ -140,6 +140,75 @@ test('alerts: confirmed outages, stopped guests, failed and stale backups, each 
   const fresh = detectAlerts(detectAlerts(EMPTY_ALERT_STATE, base).state, next, { backupStale: true, backupFailed: true })
   assert.deepEqual(fresh.alerts, [])
   assert.equal(bundle(Array.from({ length: 5 }, (_, i) => ({ kind: 'remoteOffline' as const, key: String(i), title: `r${i}`, body: '' }))).length, 1)
+})
+
+test('alerts: a disk 90 % full or full within 3 days, told once and kept until it is well below', async () => {
+  const base = clone(await renamedEstate())
+  let r = detectAlerts(EMPTY_ALERT_STATE, base)
+  const next = clone(base)
+  const ct = next.guests.find((g) => g.key === 'pve-a/430')!
+  ct.diskUsage = { used: ct.maxdisk * 0.92, total: ct.maxdisk, from: 'container' }
+  // Under 90 %, but rising 20 points a day: full in about a day.
+  next.datastores[0].usage = 0.82
+  next.datastores[0].usageHistory = Array.from({ length: 48 }, (_, i) => 0.62 + (0.2 * i) / 47)
+  // 86 %: a warning in the panel, not an alert.
+  const other = next.guests.find((g) => g.key === 'pve-a/431')!
+  other.diskUsage = { used: other.maxdisk * 0.86, total: other.maxdisk, from: 'container' }
+  r = detectAlerts(r.state, next)
+  assert.deepEqual(r.alerts, [], 'confirmed on the second refresh')
+  r = detectAlerts(r.state, next)
+  assert.deepEqual(r.alerts.map((a) => a.kind), ['diskFull', 'diskFull'])
+  assert.match(r.alerts[0].title, /^CT .+ \(430\) is 92 % full$/)
+  assert.match(r.alerts[1].body, /full in about 1 day at the recent rate/)
+  // A wobble under 90 % is not a new alert; well below, it is cleared and can be told again.
+  ct.diskUsage = { used: ct.maxdisk * 0.89, total: ct.maxdisk, from: 'container' }
+  r = detectAlerts(r.state, next)
+  assert.deepEqual(r.alerts, [])
+  assert.ok(r.state.told.includes('disk|guest|pve-a/430'))
+  ct.diskUsage = { used: ct.maxdisk * 0.5, total: ct.maxdisk, from: 'container' }
+  r = detectAlerts(r.state, next)
+  assert.ok(!r.state.told.includes('disk|guest|pve-a/430'))
+  // Muted.
+  const quiet = detectAlerts(detectAlerts(detectAlerts(EMPTY_ALERT_STATE, base).state, next, { diskFull: true }).state, next, { diskFull: true })
+  assert.deepEqual(quiet.alerts, [])
+})
+
+test('alerts: a remote told unreachable says when it is back, unless that notice is off', async () => {
+  const base = await renamedEstate()
+  const down = clone(base)
+  down.remotes.find((x) => x.id === 'pve-lab')!.online = false
+  const run = (muted = {}) => {
+    let r = detectAlerts(EMPTY_ALERT_STATE, base, muted)
+    r = detectAlerts(r.state, down, muted)
+    r = detectAlerts(r.state, down, muted)
+    return detectAlerts(r.state, base, muted).alerts
+  }
+  assert.deepEqual(run().map((a) => [a.kind, a.title]), [['backOnline', 'pve-lab is reachable again']])
+  assert.deepEqual(run({ backOnline: true }), [])
+  assert.deepEqual(run({ remoteOffline: true }), [], 'no "back" for an outage that was never told')
+  // A blip (one refresh) was never told: nothing to say when it ends.
+  let r = detectAlerts(EMPTY_ALERT_STATE, base)
+  r = detectAlerts(r.state, down)
+  assert.deepEqual(detectAlerts(r.state, base).alerts, [])
+})
+
+test('alerts: the connection itself, down after two failed refreshes and back with how long', () => {
+  const error = { kind: 'unreachable' as const, message: 'No route to the network of pdm:8443 (ENETUNREACH)', hint: 'Is the VPN on?' }
+  let step = connectionFailed(undefined, error, 1000)
+  assert.equal(step.alert, undefined, 'one failure is a blip')
+  step = connectionFailed(step.down, error, 61_000)
+  assert.deepEqual(step.alert, { kind: 'connectionDown', key: 'connection', title: 'Proxmox connection down', body: 'No route to the network of pdm:8443 (ENETUNREACH). Is the VPN on?' })
+  step = connectionFailed(step.down, error, 121_000)
+  assert.equal(step.alert, undefined, 'told once')
+  assert.deepEqual(step.down, { failures: 3, since: 1000, told: true })
+  assert.equal(connectionRecovered(step.down, 1000 + 12 * 60_000)?.body, 'Refreshes work again after 3 failed in a row (down 12 min).')
+  assert.equal(connectionRecovered(step.down, 2000, { backOnline: true }), undefined)
+  assert.equal(connectionRecovered({ failures: 1, since: 0, told: false }, 2000), undefined, 'never told down')
+  const muted = connectionFailed(connectionFailed(undefined, error, 0, { connectionDown: true }).down, error, 1, { connectionDown: true })
+  assert.equal(muted.alert, undefined)
+  assert.equal(duration(40_000), '40 s')
+  assert.equal(duration(3 * 3600_000 + 5 * 60_000), '3 h 5 min')
+  assert.equal(duration(2 * 3600_000), '2 h')
 })
 
 test('tags filter guests; the tasks view filters problems and backups; console links', async () => {

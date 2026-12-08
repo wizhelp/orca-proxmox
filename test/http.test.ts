@@ -100,6 +100,30 @@ test('a closed port is unreachable', async () => {
     nodeTransport({ method: 'GET', url: new URL('https://127.0.0.1:1/'), headers: {}, fingerprint, timeoutMs: 3000 })
   )
   assert.equal(error.kind, 'unreachable')
+  assert.equal(error.message, 'Nothing listens on 127.0.0.1 port 1 (ECONNREFUSED)')
+})
+
+test('the common network errors read as sentences, each with what to check', async () => {
+  const { mapSocketError } = await import('../src/proxmox/http')
+  const url = new URL('https://pdm.example.test:8443/api2/json/version')
+  const err = (code: string, tunnel = false) => {
+    const e = mapSocketError(Object.assign(new Error(code), { code }), url, tunnel ? { host: '127.0.0.1', port: 40000 } : undefined)
+    return { kind: e.kind, message: e.message, hint: e.hint }
+  }
+  assert.deepEqual(err('ENETUNREACH'), { kind: 'unreachable', message: 'No route to the network of pdm.example.test:8443 (ENETUNREACH)', hint: 'This machine has no route to that network: is the VPN or Wi-Fi it needs connected?' })
+  assert.match(err('EHOSTUNREACH').message, /^pdm\.example\.test:8443 does not answer on its network \(EHOSTUNREACH\)$/)
+  assert.match(err('EHOSTUNREACH').hint!, /powered on/)
+  // Refused: the product's own hint (which names its port) is added by the client.
+  assert.deepEqual(err('ECONNREFUSED'), { kind: 'unreachable', message: 'Nothing listens on pdm.example.test port 8443 (ECONNREFUSED)', hint: undefined })
+  assert.match(err('ENOTFOUND').message, /^The name pdm\.example\.test does not resolve \(ENOTFOUND\)$/)
+  assert.match(err('ENOTFOUND').hint!, /DNS/)
+  assert.match(err('ECONNRESET').message, /dropped the connection \(ECONNRESET\)$/)
+  // Through an SSH tunnel the local end refused: say so, not "nothing listens on the server".
+  assert.match(err('ECONNREFUSED', true).message, /^The SSH tunnel to pdm\.example\.test:8443 is not listening/)
+  assert.equal(err('ENETUNREACH', true).message, 'Cannot reach pdm.example.test:8443: ENETUNREACH')
+  assert.deepEqual(err('EPIPE'), { kind: 'unreachable', message: 'Cannot reach pdm.example.test:8443: EPIPE', hint: undefined })
+  assert.equal(err('ETIMEDOUT').kind, 'timeout')
+  assert.equal(err('DEPTH_ZERO_SELF_SIGNED_CERT').kind, 'tls')
 })
 
 test('through a tunnel: bytes go to the local port, the pin and the name are the server URL\'s', async () => {

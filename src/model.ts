@@ -415,6 +415,12 @@ export type PluginSettings = {
   alertGuestStopped: boolean
   alertBackupFailed: boolean
   alertBackupStale: boolean
+  /** Notify when a disk, storage or datastore is 90 % full or will be within 3 days. */
+  alertDiskFull: boolean
+  /** Notify when the connection itself keeps failing (two refreshes in a row). */
+  alertConnectionDown: boolean
+  /** Notify when the connection or a remote that was told down works again. */
+  alertBackOnline: boolean
 }
 
 export const DEFAULT_SETTINGS: PluginSettings = {
@@ -427,7 +433,10 @@ export const DEFAULT_SETTINGS: PluginSettings = {
   alertRemoteOffline: true,
   alertGuestStopped: true,
   alertBackupFailed: true,
-  alertBackupStale: true
+  alertBackupStale: true,
+  alertDiskFull: true,
+  alertConnectionDown: true,
+  alertBackOnline: true
 }
 
 // ---- formatting, shared by the panel and tests ----
