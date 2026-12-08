@@ -189,6 +189,11 @@ What changed in each release, and what to do when upgrading, is in [CHANGELOG.md
   for a sensitive estate**. Server error texts are never included, statuses and versions are
   projected to known values, and names and tags are escaped plain text (escaping keeps out
   markup, not meaning: review the preview before pasting).
+- **Command guard** (opt-in, off by default): stops Claude Code in Orca from running commands
+  that destroy or disrupt a Proxmox node or guest (`qm destroy`, `zfs destroy`,
+  `rm -rf /etc/pve`, a node reboot, an API `DELETE` …), on a node or guest the plugin knows or
+  sent to one over `ssh`, and tells the agent why. Editable rules, a warn-only mode, every block
+  logged and notified. See [Command guard](#command-guard).
 - **Status bar** (`● 5/5 · 1 backup stale`): remotes up and the main issue, kept current in the
   background; pressing it opens the panel.
 - **Alerts**: Orca notifications when a remote goes offline, a running guest stops, a backup fails
@@ -522,6 +527,109 @@ For addresses and notes, the worker reads each node's `/network` and config and 
 config (only `name`, `hostname`, `netN`, `ipconfigN` and the notes in `description` are kept)
 through PDM, on the backup scan's cadence; the Auditor role covers both.
 
+## Command guard
+
+An opt-in guard (off by default) for AI agents running in Orca: when an agent is about to run a
+shell command that would destroy or disrupt something on a Proxmox node or guest, the plugin
+refuses it through Orca's `agent.tool.before` hook and tells the agent why:
+
+> The Proxmox plugin's command guard blocked this command: rule "zfs-destroy" matched "zfs destroy
+> rpool/data/vm-101-disk-0" on node pve-node-1. A person can run it themselves, or turn the rule
+> off in the Proxmox plugin settings (Command guard rules).
+
+It is an Orca-side guard against mistakes. It **complements, and does not replace, Proxmox
+permissions**: give agents' accounts and tokens only the rights they need on the servers, and keep
+whatever hardening you run there. The plugin itself stays read-only and never touches a server for
+this; it decides from what it already read, without any network call, in a few milliseconds.
+
+**Settings** (Settings → Plugins → Proxmox):
+
+| Setting | Default | What it does |
+|---|---|---|
+| `commandGuard` (**Command guard: stop destructive Proxmox commands**) | off | Turns the guard on. |
+| `commandGuardMode` (**Command guard: when a rule matches**) | Block it | *Warn only* logs and notifies but lets the command run, to try the rules first. |
+| `commandGuardEverywhere` (**… also on machines not known as Proxmox**) | off | Also checks commands on machines the plugin does not place on Proxmox (see *Which commands*). |
+| `commandGuardRules` (**Command guard rules**) | the list below | One rule per line, editable. Empty the field, or run **Proxmox: Reset the command guard rules**, to get the defaults back. |
+
+Every block (and every warning) is logged in the plugin log (`orca plugin logs`), with the
+command scrubbed of credential-shaped text, and shown as an Orca notification when notifications
+are allowed (one per rule, target and outcome in 30 s).
+
+**Which commands.** Shell commands an agent runs, when either
+
+- the agent's workspace is on an Orca host the plugin places on a Proxmox node or guest (see
+  [Orca awareness](#orca-awareness); with it off, this case is not known), or
+- the command itself reaches a node, guest or Proxmox server the plugin knows by name, DNS name,
+  address or Orca SSH target name: `ssh host "cmd"` (also through `-J`, a here document or
+  `echo … | ssh host`), `pct exec <vmid> -- cmd` and `qm guest exec` (inside that guest), and
+  `curl`, `wget` or `http` to its API.
+
+Commands on machines the plugin does not know as Proxmox (your laptop, an unknown `ssh` host) are
+not checked unless `commandGuardEverywhere` is on. Rules marked `[nodes]` (reboot, poweroff,
+shutdown, halt) apply only on a known node, never inside a guest. Until the first estate read
+(for example right after installing), only what the plugin kept from its last read is known.
+
+**Which agents.** Orca waits for the hook only with **Claude Code** (its `Bash` tool), so only
+Claude Code's commands are stopped; the person is still asked as usual for what passes. Other
+agents report their tool calls to Orca after the fact: Codex (`shell`, `local_shell`,
+`exec_command`, `shell_command`), Gemini CLI (`run_shell_command`), OpenCode (`bash`) and tools
+named `execute_command`, `run_terminal_cmd` or `run_command` are checked too, but a match is
+only logged and notified (*risky command not stopped*). Agents on SSH or WSL hosts are not hooked
+by Orca yet. File-editing tools are not checked.
+
+**The default rules**:
+
+| Rule | Matches |
+|---|---|
+| `guest-destroy` | `qm destroy`, `pct destroy` |
+| `guest-stop` | `qm`/`pct` `stop`, `shutdown`, `reboot`, `reset`, `suspend` of a guest that is running or unknown (one known to be stopped passes) |
+| `guest-delete-option` | `qm set … --delete …`, `pct set … --delete …` (detaching disks, mount points) |
+| `guest-unlink-disk` | `qm disk unlink`, `qm unlink` |
+| `guest-restore-over` | `qmrestore … --force`, `pct restore … --force` |
+| `storage-free` | `pvesm free`, `pvesm remove` |
+| `backup-remove` | `rm`/`unlink`/`shred` of `vzdump-qemu-…`, `vzdump-lxc-…` files |
+| `backup-forget` | `proxmox-backup-client forget`, `prune`, `snapshot forget` |
+| `zfs-destroy`, `zpool-destroy` | `zfs destroy`; `zpool destroy`, `zpool labelclear` |
+| `lvm-remove` | `lvremove`, `vgremove`, `pvremove` |
+| `wipefs` | `wipefs -a` / `--all` / `-o` |
+| `mkfs-device` | `mkfs`, `mkfs.*`, `mke2fs`, `mkswap` … on a `/dev/` device |
+| `dd-device` | `dd … of=/dev/sd*`, `nvme*`, `vd*`, `zd*`, `mapper/…`, `disk/…` and other block devices |
+| `pve-config-remove` | `rm`, `shred`, `unlink`, `truncate` of anything under `/etc/pve` or `/var/lib/pve-cluster` |
+| `store-remove` | `rm -r` of `/var/lib/vz`, `/mnt/datastore`, `/mnt/pve`, `/var/lib/proxmox-backup`, `/etc/proxmox-backup` |
+| `node-power` `[nodes]` | `reboot`, `poweroff`, `halt`, `shutdown`, `systemctl reboot` (or `poweroff`, `halt`, `kexec`, `soft-reboot`), `init 0`, `init 6` |
+| `cluster-node` | `pvecm delnode`, `pvecm expected` |
+| `ceph-destroy` | `pveceph pool destroy` (and `osd`, `mon`, `mgr`, `mds`, `fs`), `ceph osd purge`, `destroy`, `rm`, `ceph osd pool delete` |
+| `pbs-datastore-remove` | `proxmox-backup-manager datastore remove` |
+| `api-delete`, `api-power` | `pvesh delete …`; `pvesh create …/status/stop` (and shutdown, reboot, reset, suspend) and a node's `…/status` |
+| `http-delete`, `http-power` | `curl -X DELETE`, `wget --method=DELETE`, `http DELETE` to port 8006, 8007 or 8443; `curl` to a guest's `…/status/stop` and the like |
+
+**Writing rules.** `name: regular expression`, or `name [nodes]: …` for a node-only rule. The
+expression (JavaScript syntax) is tested on each simple command as its words joined by single
+spaces, once the guard has taken off what only wraps it: `sudo /usr/sbin/qm "destroy" 101` is
+tested as `qm destroy 101`. Start it with `^` to match the command name, or it may match words
+inside, say, an `echo`. A group named `running` (`(?<running>\d+)`) holds a VMID: the rule then
+applies unless the plugin knows that guest is stopped. Lines starting with `#` are comments, so
+`#` before a rule turns it off. A line that is not a rule is skipped and named in the plugin log.
+
+**What it sees through**: `sudo`, `doas`, `su -c`, `env` (also `env -S`), `nice`, `ionice`,
+`timeout`, `nohup`, `stdbuf`, `taskset`, `flock`, `xargs`, `watch`, `find -exec`, `busybox`,
+`command`, `exec`, `systemd-run` and similar wrappers; full paths (`/usr/sbin/qm`); quoting and
+escapes (`q'm'`, `"qm"`, `q\m`, `$'\x71m'`); `bash -c`, `sh -lc` and other shells, `eval`; chains
+with `;`, `&&`, `||`, `|`, `&` and newlines, `( … )` and `{ …; }`; `$( … )`, backticks and
+`<( … )`; here documents, here strings and `echo …`, `printf …` or `cat <<EOF` piped into a shell;
+`ssh host "cmd"` (nested too); and shell variables set earlier in the same command line
+(`Q=qm; $Q destroy 101`). Text that is only data is left alone: `echo "qm destroy 101"`,
+`grep -r "zfs destroy" docs/`, a commit message, a comment, a here document written to a file.
+
+**Limits**: it is not a sandbox. It cannot see inside scripts or files an agent runs (`bash
+cleanup.sh`), aliases, shell functions, or values computed at run time (`$(cat cmd.txt)` as a
+command name), nor commands that a program starts itself (Python, Ansible, Terraform, an API
+client library), relative paths after `cd` (`cd /etc && rm -rf pve`), redirections that overwrite
+a device (`cat x > /dev/sda`), or `scp`/`rsync` to a node. Whether a guest is running is as of the
+last refresh. A user-written expression that backtracks badly can be slow; Orca carries on as if
+the hook passed after 2 s. If the plugin's worker fails, Orca lets the command through (the hook
+does not fail closed, so a crashed plugin never blocks every agent).
+
 ## Limits
 
 - **Pending updates** come from PDM's own update summary per remote, which PDM fills when it checks
@@ -617,6 +725,10 @@ See [SECURITY.md](SECURITY.md) for the details and the residual risks. In short:
   and workspaces, and, when you press them, to open the panel or a terminal.
 - Alerts and the status bar run in the plugin's worker; they read what the panel reads and never
   act on Proxmox.
+- The command guard (opt-in) only refuses agent tool calls in Orca; it reads nothing new and
+  sends nothing anywhere. Node and guest names in its refusal reach the agent only as DNS-name
+  characters (letters, digits, `.`, `_`, `-`); the command it logs and notifies is scrubbed of
+  credential-shaped text. It complements Proxmox permissions, it does not replace them.
 
 ## Development
 
