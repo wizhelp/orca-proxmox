@@ -13,6 +13,8 @@
     "url": "https://github.com/wizhelp/orca-proxmox/issues"
   },
   "scripts": {
+    "types": "orca plugin types .",
+    "pretypecheck": "npm run types",
     "typecheck": "tsc -p .",
     "test": "orca plugin test . --json",
     "validate": "orca plugin validate . --json",
