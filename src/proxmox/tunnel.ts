@@ -18,7 +18,7 @@ import { createHash } from 'node:crypto'
 import { constants, existsSync } from 'node:fs'
 import { access, chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import * as net from 'node:net'
-import { join } from 'node:path'
+import { join, win32 } from 'node:path'
 import type { SshTunnel } from '../model'
 import { ApiError } from './client'
 import type { ConnectTo } from './http'
@@ -58,7 +58,8 @@ const PORT_TRIES = 3
 export function findSsh(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, exists: (path: string) => boolean = existsSync): string | null {
   const candidates =
     platform === 'win32'
-      ? [join(env.SystemRoot ?? env.windir ?? 'C:\\Windows', 'System32', 'OpenSSH', 'ssh.exe')]
+      ? // win32.join, not the host's join: the path is a Windows one whatever machine computes it.
+        [win32.join(env.SystemRoot ?? env.windir ?? 'C:\\Windows', 'System32', 'OpenSSH', 'ssh.exe')]
       : ['/usr/bin/ssh', '/usr/local/bin/ssh', '/opt/homebrew/bin/ssh']
   return candidates.find((p) => exists(p)) ?? null
 }
