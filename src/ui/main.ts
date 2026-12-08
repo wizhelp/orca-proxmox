@@ -18,7 +18,7 @@ import { orcaView } from './view-orca'
 import { tasksView } from './view-tasks'
 import { copyText } from './actions'
 import { estateMarkdown, type ExportMode } from '../features/insights'
-import { fillForm, pinFingerprint, settingsView } from './view-settings'
+import { editSecret, fillForm, pinFingerprint, settingsView } from './view-settings'
 
 const root = document.getElementById('app')!
 
@@ -108,7 +108,7 @@ function render(): void {
     app.workerError ? h('div', { class: 'callout bad', role: 'alert' }, icon('alert', 16, 'icon callout-icon'), h('div', { class: 'callout-body' }, h('div', { class: 'callout-title' }, 'The plugin worker failed'), app.workerError)) : null,
     aiPreviewPanel(),
     app.snap ? plannerPanel(app.snap) : null,
-    answer?.state === 'error' ? errorCallout(answer.error, { pin: pinFingerprint, openSettings: () => actions.setTab('settings') }) : null,
+    answer?.state === 'error' ? errorCallout(answer.error, { pin: pinFingerprint, openSettings: answer.error.kind === 'not-configured' ? editSecret : () => actions.setTab('settings') }) : null,
     app.snap?.warnings.length
       ? h('details', { class: 'fold' }, h('summary', null, icon('alert', 14), ` ${app.snap.warnings.length} warning${app.snap.warnings.length > 1 ? 's' : ''}`), app.snap.warnings.map((w) => h('div', { class: 'muted small' }, w)))
       : null,

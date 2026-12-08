@@ -106,10 +106,17 @@ export const ERROR_TITLES: Record<SourceError['kind'], string> = {
   protocol: 'Unexpected answer from the server'
 }
 
+/** A secret is stored but not used: titled by why, so it never reads as "not set up". */
+export const SECRET_ISSUE_TITLES: Record<NonNullable<SourceError['secretIssue']>, string> = {
+  legacy: 'Enter the token secret again',
+  'no-key': 'The stored token secret cannot be opened',
+  mismatch: 'The stored token secret does not match the connection'
+}
+
 export function errorCallout(error: SourceError, actions: { pin: (fp: string) => void; openSettings: () => void }): HTMLElement {
   return callout(
     error.kind === 'not-configured' ? 'warn' : 'bad',
-    ERROR_TITLES[error.kind],
+    error.secretIssue ? SECRET_ISSUE_TITLES[error.secretIssue] : ERROR_TITLES[error.kind],
     h('div', null, error.message),
     error.hint ? h('div', { class: 'muted' }, error.hint) : null,
     error.presentedFingerprint
@@ -122,7 +129,7 @@ export function errorCallout(error: SourceError, actions: { pin: (fp: string) =>
         )
       : null,
     error.kind === 'auth' || error.kind === 'forbidden' || error.kind === 'not-configured'
-      ? button('Open settings', actions.openSettings, { icon: 'settings', variant: 'ghost' })
+      ? button(error.secretIssue ? 'Enter the secret' : 'Open settings', actions.openSettings, { icon: 'settings', variant: 'ghost' })
       : null
   )
 }

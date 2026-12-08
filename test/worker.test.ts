@@ -180,6 +180,11 @@ test('a secret stored before endpoint binding is never trusted: it must be enter
   worker = await mountWorker(main, { host })
   const answer = await worker.request('estate.get', {})
   assert.equal(answer.state === 'error' && answer.error.kind, 'not-configured')
+  // Said as it is (an older version saved it), not as "no secret stored"; logged once only.
+  assert.equal(answer.state === 'error' && answer.error.secretIssue, 'legacy')
+  await worker.request('estate.get', { force: true })
+  assert.equal((await worker.request('config.get')).connection?.secretIssue, 'legacy')
+  assert.equal(worker.logs.filter((line) => line.includes('saved by an older version')).length, 1)
   assert.equal(transport.requests.length, 0, 'nothing sent with an unbound secret')
   const saved = await worker.request('config.save', { ...input, secret: '' })
   assert.equal(saved.connection?.hasSecret, false)

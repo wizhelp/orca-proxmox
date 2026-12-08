@@ -15,9 +15,18 @@ import { join } from 'node:path'
 /** `route`: how the endpoint is reached when not directly (an SSH tunnel), absent otherwise. */
 export type Binding = { id: string; revision?: string; kind: string; baseUrl: string; tokenId: string; fingerprint: string; route?: string }
 
+/**
+ * Why a stored value does not open: `unsealed` (stored as is, before secrets were sealed: never
+ * trusted), `no-key` (sealed, but the worker's key file is gone), `mismatch` (sealed for other
+ * settings, with another key, or damaged: GCM cannot tell these apart).
+ */
+export type SecretProblem = 'unsealed' | 'no-key' | 'mismatch'
+
 export type Vault = {
   /** The text to store for `plain`, bound to `binding`. */
   seal(plain: string, binding: Binding): Promise<string>
+  /** The secret a stored value holds, or why it cannot be used. */
+  inspect(stored: string, binding: Binding): Promise<{ secret: string } | { problem: SecretProblem }>
   /**
    * The secret a stored value holds, or null: lost or other key, settings that differ from the
    * ones it was sealed for, or a value stored before binding (which is never trusted: the
@@ -27,6 +36,9 @@ export type Vault = {
 }
 
 const PREFIX = 'sealed:v2:'
+
+/** Whether a stored value is in the sealed format at all (says nothing about whether it opens). */
+export const isSealed = (stored: string): boolean => stored.startsWith(PREFIX)
 
 /** The associated data: every field that decides where the secret goes, in a fixed order. */
 export function bindingData(b: Binding): Buffer {
@@ -48,7 +60,22 @@ export function keyFile(): string {
 
 /** A vault over a 32-byte key: `loadKey(true)` creates one when there is none. */
 export function keyVault(loadKey: (create: boolean) => Promise<Buffer | null>): Vault {
+  const inspect: Vault['inspect'] = async (stored, binding) => {
+    if (!isSealed(stored)) return { problem: 'unsealed' }
+    const key = await loadKey(false)
+    if (!key) return { problem: 'no-key' }
+    try {
+      const raw = Buffer.from(stored.slice(PREFIX.length), 'base64')
+      const decipher = createDecipheriv('aes-256-gcm', key, raw.subarray(0, 12))
+      decipher.setAAD(bindingData(binding))
+      decipher.setAuthTag(raw.subarray(12, 28))
+      return { secret: Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString('utf8') }
+    } catch {
+      return { problem: 'mismatch' }
+    }
+  }
   return {
+    inspect,
     async seal(plain, binding) {
       const key = await loadKey(true)
       if (!key) throw new Error('The worker could not create its key file.')
@@ -59,18 +86,8 @@ export function keyVault(loadKey: (create: boolean) => Promise<Buffer | null>): 
       return PREFIX + Buffer.concat([iv, cipher.getAuthTag(), body]).toString('base64')
     },
     async open(stored, binding) {
-      if (!stored.startsWith(PREFIX)) return null
-      const key = await loadKey(false)
-      if (!key) return null
-      try {
-        const raw = Buffer.from(stored.slice(PREFIX.length), 'base64')
-        const decipher = createDecipheriv('aes-256-gcm', key, raw.subarray(0, 12))
-        decipher.setAAD(bindingData(binding))
-        decipher.setAuthTag(raw.subarray(12, 28))
-        return Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString('utf8')
-      } catch {
-        return null
-      }
+      const opened = await inspect(stored, binding)
+      return 'secret' in opened ? opened.secret : null
     }
   }
 }
