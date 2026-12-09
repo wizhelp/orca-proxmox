@@ -1,6 +1,6 @@
 // What the worker does on its own while the plugin is enabled, panel open or not: keep the
 // status-bar item current and raise alerts. Dependencies are passed in, so tests drive it.
-import type { EstateResponse, ErrorKind, PluginSettings, SourceError } from './model'
+import type { EstateResponse, EstateSnapshot, ErrorKind, PluginSettings, SourceError } from './model'
 import { bundle, connectionFailed, connectionRecovered, detectAlerts, duration, EMPTY_ALERT_STATE, isOutage, type Alert, type AlertKind, type AlertState } from './features/alerts'
 import { statusLine, type StatusLine } from './features/insights'
 
@@ -15,6 +15,8 @@ export type BackgroundDeps = {
   log: (message: string) => void
   /** The clock, for how long the connection was down; Date.now when absent. */
   now?: () => number
+  /** Every alert notified in one round, before bundling, with the estate it came from (the alert agent). */
+  raised?: (alerts: Alert[], snapshot: EstateSnapshot | null) => Promise<void>
 }
 
 /** Seconds between background refreshes while the connection keeps failing: 30 s, 1, 2, 5, 10 min. */
@@ -99,7 +101,10 @@ export class Background {
       if (epoch !== this.epoch) return
       this.state = { ...prior, down }
       await this.deps.writeState(this.state).catch(() => undefined)
-      if (alert) await this.tell([alert])
+      if (alert) {
+        await this.tell([alert])
+        await this.raise([alert], answer.lastGood ?? null)
+      }
       return
     }
     this.backoff = 0
@@ -122,6 +127,12 @@ export class Background {
     this.state = { ...state, scope: fresh.connectionId }
     await this.deps.writeState(this.state).catch(() => undefined)
     await this.tell(back ? [back, ...alerts] : alerts)
+    await this.raise(alerts, fresh)
+  }
+
+  private async raise(alerts: Alert[], snapshot: EstateSnapshot | null): Promise<void> {
+    if (!alerts.length || !this.deps.raised) return
+    await this.deps.raised(alerts, snapshot).catch((e: unknown) => this.deps.log(`Alert agent: ${String(e)}`))
   }
 
   private now(): number {

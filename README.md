@@ -215,6 +215,21 @@ What changed in each release, and what to do when upgrading, is in [CHANGELOG.md
   connection, or a remote that was told unreachable, works again. Each is told once (outages
   after two consecutive refreshes), bundled when many come at once, and each kind can be muted
   under Settings → Plugins → Proxmox. Changing the connection starts them from a new baseline.
+- **Alert agents** (opt-in, off by default): when an alert of the chosen kinds fires (default
+  *backup failed* and *disk almost full*, with its notification on), Orca starts an agent
+  (default `claude`) in a workspace you choose under Settings → **Alert agents** in the panel (or
+  with **Proxmox: Start alert agents in the focused workspace** from the palette). Its prompt
+  holds the alert as fenced data (control characters, credentials, URLs, IP addresses, host names
+  and paths taken out, length-capped, marked as data and not instructions), a summary of the
+  estate without addresses, and the rules: investigate read-only, change nothing on Proxmox or
+  elsewhere, end with a short report (cause, impact, next step for a person). Alerts of one
+  refresh share one agent; the same alert starts no second agent within the cooldown (default
+  6 h) and at most 3 start per 24 hours (both settable), across restarts. Each launch and skip is
+  logged, and the panel lists the recent ones. The workspace is checked before each start; if it
+  is gone, or this Orca cannot launch agents for plugins, you get one notification and nothing
+  starts. Turn it on and set kinds (`backupFailed, backupStale, diskFull, guestStopped,
+  connectionDown, remoteOffline, certExpiring, quorumLost`), agent, cooldown and cap under
+  Settings → Plugins → Proxmox.
 - **Auto refresh** every 30 seconds (configurable) while the panel is visible, and a clear error
   for an unreachable server, a rejected token, a missing permission or a certificate problem.
   Network errors read as sentences with what to check (`ENETUNREACH`: no route to that network,
@@ -853,6 +868,11 @@ See [SECURITY.md](SECURITY.md) for the details and the residual risks. In short:
   is mode `0600` where the OS has modes, and fences everything that came from Proxmox as data. The
   daily report's automation (opt-in) is the only thing the plugin schedules; its prompt has no
   Proxmox data in it and tells the agent to stay read-only.
+- Alert agents are off until you turn them on, and need Orca's `workspace:read` and
+  `agent:launch` grants. The plugin gives the agent no token or credential; what it may do is what
+  that agent may do in the chosen workspace, so the read-only rule in its prompt is an
+  instruction, not an enforcement: choose a workspace and agent permissions accordingly. Text from
+  Proxmox reaches the prompt only fenced, sanitized and capped, as data.
 
 ## Development
 

@@ -170,5 +170,27 @@ declare module 'orca' {
     'setup.job': { input: { jobId: string }; output: SetupJobAnswer }
     /** The estate, refreshed when older than the refresh interval or when `force` is set. */
     'estate.get': { input: { force?: boolean }; output: EstateResponse }
+    /** Alert agents (opt-in): settings, the workspaces to choose from and recent launches. */
+    'alertAgent.get': { output: AlertAgentAnswer }
+    /** Chooses the workspace alert agents start in (a `workspace.list` id), or none (''). */
+    'alertAgent.setWorkspace': { input: { workspaceId: string }; output: AlertAgentAnswer }
   }
+}
+
+/** What the panel shows about alert agents. Names only: no workspace paths. */
+export type AlertAgentAnswer = {
+  enabled: boolean
+  kinds: string[]
+  agent: string
+  cooldownHours: number
+  dailyCap: number
+  /** Whether this Orca lets the plugin list workspaces and launch agents. */
+  available: boolean
+  workspaceId: string
+  /** The chosen workspace's name, or null when it is not (or no longer) listed. */
+  workspaceName: string | null
+  workspaces: { id: string; name: string; project?: string }[]
+  recent: { at: number; title: string; kinds: string[]; agent: string; alerts: number }[]
+  /** Agents started in the last 24 hours. */
+  today: number
 }

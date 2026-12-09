@@ -38,6 +38,7 @@ import { OrcaService } from './orca/service'
 import { offerPlan, switchArgs } from './orca/terminal'
 import { cardOffer, estateRevision } from './presence'
 import { Background, FailureLog } from './background'
+import { registerAlertAgent } from './alert-agent'
 import { outboundSnapshot, redactDeep, scrubLine } from './scrub'
 import { fileVault, keyFile, memoryVault, type Binding, type Vault } from './vault'
 import { cleanupText, importFile, takeImport, type ImportedConnection } from './importer'
@@ -1172,6 +1173,14 @@ export default function activate(orca: OrcaWorkerApi): void {
     return 'Opened the Proxmox panel.'
   })
 
+  const notify = async (title: string, body: string) => {
+    if (orca.host.has('notifications.show')) {
+      await orca.host.call('notifications.show', { title: scrubLine(title, knownSecrets, 120), body: scrubLine(body, knownSecrets, 300) })
+    }
+  }
+  // Alert agents (opt-in, off by default): see alert-agent.ts.
+  const alertAgent = registerAlertAgent(orca, { log, notify, secrets: () => knownSecrets })
+
   if (!background) return
   loop = new Background({
     load: async () => {
@@ -1184,14 +1193,11 @@ export default function activate(orca: OrcaWorkerApi): void {
       if (!orca.host.has('statusBar.update')) return
       await orca.host.call('statusBar.update', { id: 'estate', text: line.text, tooltip: line.tooltip, tone: line.tone, visible: line.visible })
     },
-    notify: async (title, body) => {
-      if (orca.host.has('notifications.show')) {
-        await orca.host.call('notifications.show', { title: scrubLine(title, knownSecrets, 120), body: scrubLine(body, knownSecrets, 300) })
-      }
-    },
+    notify,
     readState: async () => (await orca.storage.get(ALERT_STATE_KEY)) as AlertState | null,
     writeState: (state) => orca.storage.set(ALERT_STATE_KEY, state as unknown as JsonValue),
-    log
+    log,
+    raised: (alerts, snapshot) => alertAgent.handle(alerts, snapshot)
   })
   let ticking = false
   const tick = async () => {
