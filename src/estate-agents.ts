@@ -1,6 +1,7 @@
 // What the worker offers Orca's bots and agents: the estate file (written on each background
 // refresh), the palette command that tells where it is, and the opt-in daily report automation.
 // Kept apart from worker.ts, which only calls `estateForAgents` and `onRefresh`.
+import { stat } from 'node:fs/promises'
 import type { JsonValue, OrcaWorkerApi } from 'orca/worker'
 import type { EstateResponse } from './model'
 import { EstateFileWriter } from './estate-file-writer'
@@ -16,6 +17,11 @@ export type EstateForAgents = {
   onRefresh: (answer: EstateResponse) => Promise<void>
   /** At start (background only): remove a file turned off meanwhile, and match the report to the settings. */
   start: () => void
+  /**
+   * The estate file an agent may read (`estate.md`): only when the estate file is on and the file
+   * exists, else undefined (an alert agent then gets a redacted summary inline).
+   */
+  agentFile: () => Promise<string | undefined>
 }
 
 export function estateForAgents(
@@ -85,6 +91,12 @@ export function estateForAgents(
         if (!(await settings()).estateFile) await writer.remove()
         await sync()
       })()
+    },
+    agentFile: async () => {
+      if (!(await settings()).estateFile) return undefined
+      const { markdown } = writer.paths()
+      const found = await stat(markdown).catch(() => null)
+      return found?.isFile() ? markdown : undefined
     }
   }
 }

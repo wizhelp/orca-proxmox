@@ -3,7 +3,22 @@
 Releases are tagged `vX.Y.Z`. Earlier releases are summarised in the Status table of
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
-## Unreleased
+## 0.8.0
+
+### Upgrading
+
+- **Needs Orca 1.4.259 or newer** (`engines.orca`), for the automation, workspace and agent calls
+  the new features use.
+- **Orca asks you to approve the plugin again**: it now asks for `workspace:read` (find a
+  workspace by name, list workspaces for alert agents), `agent:launch` (start an alert agent) and
+  `automation:read` / `automation:write` (the daily report's one automation). Until you approve,
+  those features notify once and do nothing; everything else works as before.
+- **Off by default**: the command guard (`commandGuard`), alert agents (`alertAgent`) and the
+  daily estate report (`dailyReport`). Nothing new runs or starts an agent until you turn it on.
+- **On by default**: the estate file for agents (`estateFile`), `estate.md` and `estate.json` in
+  the plugin's own folder on this machine. It holds no addresses, host names, URLs, paths, token
+  ids or secrets; turn it off under Settings → Plugins → Proxmox and the files are removed. The
+  new alerts *certificate expiring* and *cluster quorum lost* are on by default too, and mutable.
 
 ### Added
 
@@ -37,8 +52,9 @@ Releases are tagged `vX.Y.Z`. Earlier releases are summarised in the Status tabl
   *backup failed* and *disk almost full*), the plugin starts an agent (default `claude`) in a
   workspace you choose (Settings → Alert agents in the panel, or the palette command **Proxmox:
   Start alert agents in the focused workspace**). The agent gets the alert as fenced, untrusted
-  data without addresses or secrets, a redacted estate summary, and the rule to investigate
-  read-only and end with a short report (cause, impact, next step). At most one agent per alert
+  data without addresses or secrets, the estate file to read when that is on and written (else a
+  redacted estate summary), and the rule to investigate read-only and end with a short report
+  (cause, impact, next step). At most one agent per alert
   key within the cooldown (default 6 h) and a daily cap (default 3), kept across restarts; every
   launch and skip is logged. New settings `alertAgent`, `alertAgentKinds`, `alertAgentWorkspace`,
   `alertAgentName`, `alertAgentCooldownHours`, `alertAgentDailyCap`. The plugin now asks for the

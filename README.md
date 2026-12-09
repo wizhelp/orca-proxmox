@@ -220,8 +220,9 @@ What changed in each release, and what to do when upgrading, is in [CHANGELOG.md
   (default `claude`) in a workspace you choose under Settings → **Alert agents** in the panel (or
   with **Proxmox: Start alert agents in the focused workspace** from the palette). Its prompt
   holds the alert as fenced data (control characters, credentials, URLs, IP addresses, host names
-  and paths taken out, length-capped, marked as data and not instructions), a summary of the
-  estate without addresses, and the rules: investigate read-only, change nothing on Proxmox or
+  and paths taken out, length-capped, marked as data and not instructions), the path of the
+  [estate file](#the-estate-file) to read when that is on and written (else a summary of the
+  estate without addresses inline), and the rules: investigate read-only, change nothing on Proxmox or
   elsewhere, end with a short report (cause, impact, next step for a person). Alerts of one
   refresh share one agent; the same alert starts no second agent within the cooldown (default
   6 h) and at most 3 start per 24 hours (both settable), across restarts. Each launch and skip is
